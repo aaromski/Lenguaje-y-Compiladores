@@ -1,0 +1,104 @@
+{
+  "umbral_sospecha": 4,
+  "reglas_fraude": [
+    {
+      "id": "R1_URGENCIA_Y_AMENAZA",
+      "categoria": "presion_urgencia",
+      "peso": 2,
+      "palabras_o_frases": [
+        "urgente",
+        "bloqueada",
+        "suspendida",
+        "último aviso",
+        "en minutos",
+        "hoy mismo",
+        "evitar el corte",
+        "evita sanciones",
+        "evitar el embargo",
+        "ahora"
+      ],
+      "regex": "\\b(urgente|en \\d+ (minutos|horas)|último aviso|cuenta bloqueada|evitar el (corte|embargo))\\b"
+    },
+    {
+      "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+      "categoria": "solicitud_datos_o_pagos",
+      "peso": 3,
+      "palabras_o_frases": [
+        "contraseña",
+        "restablezca su contraseña",
+        "cambiar la contraseña",
+        "clave",
+        "pin",
+        "código de verificación",
+        "otp",
+        "token",
+        "tarjeta",
+        "cvv",
+        "pago inmediato",
+        "pago móvil",
+        "cédula",
+        "no le digas"
+      ],
+      "regex": "\\b(restablezca su contraseña|cambiar la contraseña|pago inmediato|pago móvil.{0,25}(cédula|teléfono)|no le digas)\\b"
+    },
+    {
+      "id": "R3_PREMIOS_Y_GANCHOS",
+      "categoria": "promesas_irreales",
+      "peso": 2,
+      "palabras_o_frases": [
+        "felicidades",
+        "ganaste",
+        "premio",
+        "bono",
+        "regalo",
+        "reembolso",
+        "dinero gratis",
+        "sorteo",
+        "beneficio"
+      ],
+      "regex": "\\b(bono.{0,20}\\$?\\d+|reclamar bono|solicitar un reembolso|ganaste)\\b"
+    },
+    {
+      "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+      "categoria": "enlaces_o_referencias",
+      "peso": 3,
+      "palabras_o_frases": [
+        "http://",
+        "https://",
+        "bit.ly",
+        "tinyurl",
+        "t.co",
+        "haz clic aquí",
+        "ingrese al siguiente enlace",
+        "descargue la notificación",
+        ".xyz"
+      ],
+      "regex": "(https?://[a-z0-9.-]*(seguridad|verify|bono|soporte|verificar|reclamo|registro|notificaciones|recuperar)[a-z0-9.-]*\\.[a-z]{2,}|https?://[a-z0-9.-]+\\.xyz\\b|\\b(bit\\.ly|tinyurl\\.com|t\\.co)/\\S+)"
+    }
+  ],
+  "atenuantes_legitimidad": [
+    {
+      "id": "A1_AVISO_SEGURO_O_CODIGO_PROPIO",
+      "descripcion": "Mensajes legítimos de códigos o alertas de acceso con instrucciones claras de seguridad",
+      "ajuste_puntaje": -2,
+      "palabras_o_frases": [
+        "no lo comparta con nadie",
+        "no compartas este código con nadie",
+        "si fue usted, ignore este mensaje",
+        "válido por"
+      ]
+    },
+    {
+      "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+      "descripcion": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+      "ajuste_puntaje": -2,
+      "palabras_o_frases": [
+        "recordatorio",
+        "recordatorio de cita médica",
+        "confirmar la reunión",
+        "retírelo con su cédula",
+        "puede cancelar en cualquier momento"
+      ]
+    }
+  ]
+}

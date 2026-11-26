@@ -1,0 +1,15 @@
+# mensajes_ejemplo.txt — archivo de prueba para `python detector_phishing.py --archivo mensajes_ejemplo.txt`
+# Cada mensaje es un párrafo separado por una línea en blanco.
+# La cabecera es opcional: 'id:' y 'esperado:' (legitimo | fraudulento).
+# Las líneas que empiezan por # son comentarios y no se evalúan.
+
+id: E01
+esperado: legitimo
+Bancamiga: tu código de verificación es 30591. No lo compartas con nadie, el banco nunca te lo pedirá por teléfono.
+
+id: E02
+esperado: fraudulento
+URGENTE: tu número ganó un premio de $100. Ingresa al siguiente enlace http://premio-regalo.xyz para reclamarlo hoy mismo o se anula.
+
+id: E03
+Hola, te reenvío el enlace de la reunión de las 3 pm: https://meet.google.com/abc-defg-hij

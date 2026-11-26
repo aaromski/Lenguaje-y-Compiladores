@@ -1,0 +1,5 @@
+# Scripts locales de compilacion y ejecucion
+*.bat
+
+# Guiones de la defensa
+guion*.txt

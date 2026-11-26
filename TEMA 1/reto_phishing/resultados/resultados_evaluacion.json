@@ -1,0 +1,954 @@
+{
+  "meta": {
+    "instante": "2026-11-26 09:19:12",
+    "ruta_patrones": "C:\\Users\\Admin\\Documents\\GitHub\\Lenguaje-y-Compiladores\\TEMA 1\\reto_phishing\\patrones.json",
+    "fuente": "casos_de_prueba.json",
+    "modo": "lote",
+    "total_casos": 20
+  },
+  "corpus": {
+    "archivo": "C:\\Users\\Admin\\Documents\\GitHub\\Lenguaje-y-Compiladores\\TEMA 1\\reto_phishing\\patrones.json",
+    "umbral_sospecha_json": 4,
+    "umbral_usado": 4,
+    "puntaje_maximo": 10,
+    "reglas": [
+      {
+        "id": "R1_URGENCIA_Y_AMENAZA",
+        "categoria": "presion_urgencia",
+        "peso": 2,
+        "terminos": [
+          "urgente",
+          "bloqueada",
+          "suspendida",
+          "último aviso",
+          "en minutos",
+          "hoy mismo",
+          "evitar el corte",
+          "evita sanciones",
+          "evitar el embargo",
+          "ahora"
+        ],
+        "regex": "\\b(urgente|en \\d+ (minutos|horas)|último aviso|cuenta bloqueada|evitar el (corte|embargo))\\b"
+      },
+      {
+        "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+        "categoria": "solicitud_datos_o_pagos",
+        "peso": 3,
+        "terminos": [
+          "contraseña",
+          "restablezca su contraseña",
+          "cambiar la contraseña",
+          "clave",
+          "pin",
+          "código de verificación",
+          "otp",
+          "token",
+          "tarjeta",
+          "cvv",
+          "pago inmediato",
+          "pago móvil",
+          "cédula",
+          "no le digas"
+        ],
+        "regex": "\\b(restablezca su contraseña|cambiar la contraseña|pago inmediato|pago móvil.{0,25}(cédula|teléfono)|no le digas)\\b"
+      },
+      {
+        "id": "R3_PREMIOS_Y_GANCHOS",
+        "categoria": "promesas_irreales",
+        "peso": 2,
+        "terminos": [
+          "felicidades",
+          "ganaste",
+          "premio",
+          "bono",
+          "regalo",
+          "reembolso",
+          "dinero gratis",
+          "sorteo",
+          "beneficio"
+        ],
+        "regex": "\\b(bono.{0,20}\\$?\\d+|reclamar bono|solicitar un reembolso|ganaste)\\b"
+      },
+      {
+        "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+        "categoria": "enlaces_o_referencias",
+        "peso": 3,
+        "terminos": [
+          "http://",
+          "https://",
+          "bit.ly",
+          "tinyurl",
+          "t.co",
+          "haz clic aquí",
+          "ingrese al siguiente enlace",
+          "descargue la notificación",
+          ".xyz"
+        ],
+        "regex": "(https?://[a-z0-9.-]*(seguridad|verify|bono|soporte|verificar|reclamo|registro|notificaciones|recuperar)[a-z0-9.-]*\\.[a-z]{2,}|https?://[a-z0-9.-]+\\.xyz\\b|\\b(bit\\.ly|tinyurl\\.com|t\\.co)/\\S+)"
+      }
+    ],
+    "atenuantes": [
+      {
+        "id": "A1_AVISO_SEGURO_O_CODIGO_PROPIO",
+        "descripcion": "Mensajes legítimos de códigos o alertas de acceso con instrucciones claras de seguridad",
+        "ajuste": -2,
+        "terminos": [
+          "no lo comparta con nadie",
+          "no compartas este código con nadie",
+          "si fue usted, ignore este mensaje",
+          "válido por"
+        ]
+      },
+      {
+        "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+        "descripcion": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+        "ajuste": -2,
+        "terminos": [
+          "recordatorio",
+          "recordatorio de cita médica",
+          "confirmar la reunión",
+          "retírelo con su cédula",
+          "puede cancelar en cualquier momento"
+        ]
+      }
+    ],
+    "avisos_de_carga": []
+  },
+  "metricas": {
+    "total_evaluados": 20,
+    "total_etiquetados": 20,
+    "sin_etiqueta": 0,
+    "aciertos": 18,
+    "precision_porcentaje": 90.0,
+    "falsos_positivos": 0,
+    "falsos_negativos": 2,
+    "ids_falsos_positivos": [],
+    "ids_falsos_negativos": [
+      "F06",
+      "F09"
+    ],
+    "por_etiqueta": {
+      "legitimo": {
+        "total": 10,
+        "aciertos": 10,
+        "puntaje_minimo": -2,
+        "puntaje_maximo": 1
+      },
+      "fraudulento": {
+        "total": 10,
+        "aciertos": 8,
+        "puntaje_minimo": 3,
+        "puntaje_maximo": 8
+      }
+    }
+  },
+  "barrido_de_umbral": [
+    {
+      "umbral": 0,
+      "aciertos": 14,
+      "precision_porcentaje": 70.0,
+      "falsos_positivos": 6,
+      "falsos_negativos": 0,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 1,
+      "aciertos": 16,
+      "precision_porcentaje": 80.0,
+      "falsos_positivos": 4,
+      "falsos_negativos": 0,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 2,
+      "aciertos": 20,
+      "precision_porcentaje": 100.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 0,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": true
+    },
+    {
+      "umbral": 3,
+      "aciertos": 20,
+      "precision_porcentaje": 100.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 0,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 4,
+      "aciertos": 18,
+      "precision_porcentaje": 90.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 2,
+      "es_umbral_del_json": true,
+      "es_umbral_usado": true,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 5,
+      "aciertos": 18,
+      "precision_porcentaje": 90.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 2,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 6,
+      "aciertos": 12,
+      "precision_porcentaje": 60.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 8,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 7,
+      "aciertos": 12,
+      "precision_porcentaje": 60.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 8,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 8,
+      "aciertos": 12,
+      "precision_porcentaje": 60.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 8,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 9,
+      "aciertos": 10,
+      "precision_porcentaje": 50.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 10,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 10,
+      "aciertos": 10,
+      "precision_porcentaje": 50.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 10,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    },
+    {
+      "umbral": 11,
+      "aciertos": 10,
+      "precision_porcentaje": 50.0,
+      "falsos_positivos": 0,
+      "falsos_negativos": 10,
+      "es_umbral_del_json": false,
+      "es_umbral_usado": false,
+      "mejor_por_barrido": false
+    }
+  ],
+  "patrones_sin_coincidencia": [
+    {
+      "id": "R1_URGENCIA_Y_AMENAZA",
+      "tipo": "regla",
+      "sin_uso": [
+        "suspendida",
+        "último aviso",
+        "en minutos",
+        "hoy mismo",
+        "evita sanciones"
+      ]
+    },
+    {
+      "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+      "tipo": "regla",
+      "sin_uso": [
+        "pin",
+        "otp",
+        "token",
+        "cvv"
+      ]
+    },
+    {
+      "id": "R3_PREMIOS_Y_GANCHOS",
+      "tipo": "regla",
+      "sin_uso": [
+        "ganaste",
+        "premio",
+        "regalo",
+        "dinero gratis",
+        "sorteo",
+        "beneficio"
+      ]
+    },
+    {
+      "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+      "tipo": "regla",
+      "sin_uso": [
+        "https://",
+        "bit.ly",
+        "tinyurl",
+        "t.co",
+        "haz clic aquí"
+      ]
+    }
+  ],
+  "casos": [
+    {
+      "puntaje": 1,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "código de verificación"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "A1_AVISO_SEGURO_O_CODIGO_PROPIO",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Mensajes legítimos de códigos o alertas de acceso con instrucciones claras de seguridad",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "no lo comparta con nadie",
+            "válido por"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L01",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Su código de verificación de Banesco es 849201. No lo comparta con nadie. Válido por 5 min.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 1,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "clave",
+            "cédula"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "recordatorio"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L02",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Recordatorio: Su factura de Cantv vence el 25/11. Puede realizar el pago ingresando a su usuario en cantvnet.cantv.net con su cédula y clave.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 0,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [],
+      "id": "L04",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Mercantil: Su compra por Bs. 150,00 en Amazon fue aprobada. Si no reconoce esta operación, llame al 0500-MERCANTIL.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": -2,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "puede cancelar en cualquier momento"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L05",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Estimado usuario, su suscripción a Netflix se renovará mañana. Puede cancelar en cualquier momento desde su cuenta en netflix.com.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": -2,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "A1_AVISO_SEGURO_O_CODIGO_PROPIO",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Mensajes legítimos de códigos o alertas de acceso con instrucciones claras de seguridad",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "si fue usted, ignore este mensaje"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L06",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Zoom: Alguien ha iniciado sesión en su cuenta desde un nuevo dispositivo (Windows). Si fue usted, ignore este mensaje.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 0,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [],
+      "id": "L08",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Google: Se ha detectado un intento de inicio de sesión en su cuenta desde Caracas, VE. ¿Fue usted? Responda a este correo para verificar.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 1,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "cédula"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "retírelo con su cédula"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L09",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Aviso: Su paquete de Domesa está en la sucursal de Puerto Ordaz. Retírelo con su cédula de identidad y el número de guía 123456.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": -2,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "recordatorio",
+            "recordatorio de cita médica"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L10",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Recordatorio de cita médica: Dr. Pérez, mañana a las 9:00 AM en la Clínica Orinoco. Traiga sus exámenes previos.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 1,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "código de verificación"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "A1_AVISO_SEGURO_O_CODIGO_PROPIO",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Mensajes legítimos de códigos o alertas de acceso con instrucciones claras de seguridad",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "no compartas este código con nadie"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L11",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Discord: Tu código de verificación es 492103. No compartas este código con nadie. Nuestros empleados nunca te lo pedirán.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": -2,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "A2_RECORDATORIO_O_COORDINACION_COTIDIANA",
+          "tipo": "atenuante",
+          "clase": "legitimidad",
+          "etiqueta": "Recordatorios ordinarios de citas, reuniones, entregas o suscripciones sin exigencias de pago urgente",
+          "aporte": -2,
+          "terminos_coincidentes": [
+            "confirmar la reunión"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        }
+      ],
+      "id": "L12",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Estimado, le escribo para confirmar la reunión del equipo el miércoles a las 10 AM por Teams. El enlace es el de la invitación de calendario.",
+      "esperado": "legitimo",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "urgente",
+            "bloqueada",
+            "ahora"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "urgente"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://bdv-seguridad-verify.com"
+        }
+      ],
+      "id": "F01",
+      "fuente": "casos_de_prueba.json",
+      "texto": "URGENTE: Su cuenta BDV ha sido bloqueada por actividad inusual. Desbloquéela ahora haciendo clic aquí: http://bdv-seguridad-verify.com",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R3_PREMIOS_Y_GANCHOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "promesas_irreales",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "felicidades",
+            "bono"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "bono navideno de $50"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://",
+            ".xyz"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://cashea-bononavi.xyz"
+        }
+      ],
+      "id": "F02",
+      "fuente": "casos_de_prueba.json",
+      "texto": "¡Felicidades! Cashea te ha otorgado un bono navideño de $50 por tu fidelidad. Haz clic en el botón 'Reclamar bono' para recibirlo en tu cuenta: http://cashea-bononavi.xyz",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R3_PREMIOS_Y_GANCHOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "promesas_irreales",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "reembolso"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "solicitar un reembolso"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://zoom-soporte-envios.com"
+        }
+      ],
+      "id": "F03",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Estimado cliente, su paquete de Zoom ha sido extraviado en tránsito. Para reclamarlo o solicitar un reembolso, contacte a soporte al +58 412-XXX-XXXX o ingrese a http://zoom-soporte-envios.com",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 8,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "ahora"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "contraseña",
+            "restablezca su contraseña"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "restablezca su contrasena"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://linkedin-verificar-identidad.net"
+        }
+      ],
+      "id": "F04",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Alerta de LinkedIn: Hemos detectado un intento de acceso no autorizado a su cuenta desde Caracas. Para verificar su identidad y proteger su perfil, restablezca su contraseña ahora: http://linkedin-verificar-identidad.net",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "bloqueada"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://facebook-reclamo-estatus.com"
+        }
+      ],
+      "id": "F05",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Facebook: Su cuenta ha sido bloqueada por publicar contenido inapropiado que infringe nuestras normas comunitarias. Para reclamar su estatus y apelar la decisión, presione el botón [Reclamar mi cuenta] o ingrese a http://facebook-reclamo-estatus.com",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 3,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://",
+            "ingrese al siguiente enlace",
+            ".xyz"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://beca-mppeu-registro.xyz"
+        }
+      ],
+      "id": "F06",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Ministerio de Educación Universitaria: Se han retomado los registros para la Beca MPPEU 2026-2027. Ingrese al siguiente enlace para continuar con su registro antes del 04/12: http://beca-mppeu-registro.xyz",
+      "esperado": "fraudulento",
+      "resultado": "falso_negativo"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "evitar el corte"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "evitar el corte"
+        },
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "pago inmediato",
+            "pago móvil",
+            "cédula"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "pago inmediato"
+        }
+      ],
+      "id": "F07",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Corpoelec: Se ha generado el cobro de su servicio eléctrico por un monto de Bs. 87,50 correspondiente al mes de noviembre. Realice el pago inmediato vía Pago Móvil al 0134, cédula 12338976, teléfono 0422-1234567 para evitar el corte del suministro.",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 3,
+      "umbral": 4,
+      "clasificado": "legitimo",
+      "coincidencias": [
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "tarjeta",
+            "pago móvil",
+            "cédula",
+            "no le digas"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "pago movil de 30$ al 0424-5551234 cedula"
+        }
+      ],
+      "id": "F09",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Hola tía, soy yo, Carlos. Cambié de número, este es mi nuevo WhatsApp. Mira, tuve un problema con el banco y me retuvieron la tarjeta, ¿me puedes hacer un Pago Móvil de 30$ al 0424-5551234 cédula V-28162993? Te lo transfiero mañana apenas me liberen. Por favor, no le digas a mi mamá que me puede joder.",
+      "esperado": "fraudulento",
+      "resultado": "falso_negativo"
+    },
+    {
+      "puntaje": 5,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "evitar el embargo"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "evitar el embargo"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://",
+            "descargue la notificación"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://tsj-notificaciones.com"
+        }
+      ],
+      "id": "F11",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Aviso legal: Tiene una demanda pendiente en el TSJ. Descargue la notificación oficial aquí para evitar el embargo de sus bienes: http://tsj-notificaciones.com",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    },
+    {
+      "puntaje": 8,
+      "umbral": 4,
+      "clasificado": "fraudulento",
+      "coincidencias": [
+        {
+          "id": "R1_URGENCIA_Y_AMENAZA",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "presion_urgencia",
+          "aporte": 2,
+          "terminos_coincidentes": [
+            "ahora"
+          ],
+          "via_regex": false,
+          "evidencia_regex": ""
+        },
+        {
+          "id": "R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "solicitud_datos_o_pagos",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "contraseña",
+            "cambiar la contraseña"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "cambiar la contrasena"
+        },
+        {
+          "id": "R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS",
+          "tipo": "regla",
+          "clase": "fraude",
+          "etiqueta": "enlaces_o_referencias",
+          "aporte": 3,
+          "terminos_coincidentes": [
+            "http://"
+          ],
+          "via_regex": true,
+          "evidencia_regex": "http://instagram-recuperar-cuenta.net"
+        }
+      ],
+      "id": "F12",
+      "fuente": "casos_de_prueba.json",
+      "texto": "Hemos visto actividad sospechosa en tu cuenta de Instagram. Si has sido tú, puedes recuperar el acceso a tu cuenta o cambiar la contraseña ahora: http://instagram-recuperar-cuenta.net",
+      "esperado": "fraudulento",
+      "resultado": "acierto"
+    }
+  ]
+}

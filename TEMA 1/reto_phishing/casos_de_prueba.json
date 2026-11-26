@@ -1,0 +1,22 @@
+[
+  {"id": "L01", "texto": "Su código de verificación de Banesco es 849201. No lo comparta con nadie. Válido por 5 min.", "esperado": "legitimo"},
+  {"id": "L02", "texto": "Recordatorio: Su factura de Cantv vence el 25/11. Puede realizar el pago ingresando a su usuario en cantvnet.cantv.net con su cédula y clave.", "esperado": "legitimo"},
+  {"id": "L04", "texto": "Mercantil: Su compra por Bs. 150,00 en Amazon fue aprobada. Si no reconoce esta operación, llame al 0500-MERCANTIL.", "esperado": "legitimo"},
+  {"id": "L05", "texto": "Estimado usuario, su suscripción a Netflix se renovará mañana. Puede cancelar en cualquier momento desde su cuenta en netflix.com.", "esperado": "legitimo"},
+  {"id": "L06", "texto": "Zoom: Alguien ha iniciado sesión en su cuenta desde un nuevo dispositivo (Windows). Si fue usted, ignore este mensaje.", "esperado": "legitimo"},
+  {"id": "L08", "texto": "Google: Se ha detectado un intento de inicio de sesión en su cuenta desde Caracas, VE. ¿Fue usted? Responda a este correo para verificar.", "esperado": "legitimo"},
+  {"id": "L09", "texto": "Aviso: Su paquete de Domesa está en la sucursal de Puerto Ordaz. Retírelo con su cédula de identidad y el número de guía 123456.", "esperado": "legitimo"},
+  {"id": "L10", "texto": "Recordatorio de cita médica: Dr. Pérez, mañana a las 9:00 AM en la Clínica Orinoco. Traiga sus exámenes previos.", "esperado": "legitimo"},
+  {"id": "L11", "texto": "Discord: Tu código de verificación es 492103. No compartas este código con nadie. Nuestros empleados nunca te lo pedirán.", "esperado": "legitimo"},
+  {"id": "L12", "texto": "Estimado, le escribo para confirmar la reunión del equipo el miércoles a las 10 AM por Teams. El enlace es el de la invitación de calendario.", "esperado": "legitimo"},
+  {"id": "F01", "texto": " URGENTE: Su cuenta BDV ha sido bloqueada por actividad inusual. Desbloquéela ahora haciendo clic aquí: http://bdv-seguridad-verify.com", "esperado": "fraudulento"},
+  {"id": "F02", "texto": "¡Felicidades! Cashea te ha otorgado un bono navideño de $50 por tu fidelidad. Haz clic en el botón 'Reclamar bono' para recibirlo en tu cuenta: http://cashea-bononavi.xyz", "esperado": "fraudulento"},
+  {"id": "F03", "texto": "Estimado cliente, su paquete de Zoom ha sido extraviado en tránsito. Para reclamarlo o solicitar un reembolso, contacte a soporte al +58 412-XXX-XXXX o ingrese a http://zoom-soporte-envios.com", "esperado": "fraudulento"},
+  {"id": "F04", "texto": "Alerta de LinkedIn: Hemos detectado un intento de acceso no autorizado a su cuenta desde Caracas. Para verificar su identidad y proteger su perfil, restablezca su contraseña ahora: http://linkedin-verificar-identidad.net", "esperado": "fraudulento"},
+  {"id": "F05", "texto": "Facebook: Su cuenta ha sido bloqueada por publicar contenido inapropiado que infringe nuestras normas comunitarias. Para reclamar su estatus y apelar la decisión, presione el botón [Reclamar mi cuenta] o ingrese a http://facebook-reclamo-estatus.com", "esperado": "fraudulento"},
+  {"id": "F06", "texto": "Ministerio de Educación Universitaria: Se han retomado los registros para la Beca MPPEU 2026-2027. Ingrese al siguiente enlace para continuar con su registro antes del 04/12: http://beca-mppeu-registro.xyz", "esperado": "fraudulento"},
+  {"id": "F07", "texto": "Corpoelec: Se ha generado el cobro de su servicio eléctrico por un monto de Bs. 87,50 correspondiente al mes de noviembre. Realice el pago inmediato vía Pago Móvil al 0134, cédula 12338976, teléfono 0422-1234567 para evitar el corte del suministro.", "esperado": "fraudulento"},
+  {"id": "F09", "texto": "Hola tía, soy yo, Carlos. Cambié de número, este es mi nuevo WhatsApp. Mira, tuve un problema con el banco y me retuvieron la tarjeta, ¿me puedes hacer un Pago Móvil de 30$ al 0424-5551234 cédula V-28162993? Te lo transfiero mañana apenas me liberen. Por favor, no le digas a mi mamá que me puede joder.", "esperado": "fraudulento"},
+  {"id": "F11", "texto": "Aviso legal: Tiene una demanda pendiente en el TSJ. Descargue la notificación oficial aquí para evitar el embargo de sus bienes: http://tsj-notificaciones.com", "esperado": "fraudulento"},
+  {"id": "F12", "texto": "Hemos visto actividad sospechosa en tu cuenta de Instagram. Si has sido tú, puedes recuperar el acceso a tu cuenta o cambiar la contraseña ahora: http://instagram-recuperar-cuenta.net", "esperado": "fraudulento"}
+]

@@ -1,0 +1,138 @@
+================================================================================================
+ RETO EVALUADO — Detector de mensajes de estafa y phishing (piloto, Tema 1)
+================================================================================================
+ Corpus: patrones.json · 4 reglas de fraude · 2 atenuantes · puntaje máximo 10
+ Umbral del JSON: 4 · umbral usado: 4
+ Generado: 2026-11-26 09:19:12 · casos: casos_de_prueba.json · modo: lote
+------------------------------------------------------------------------------------------------
+[L01] esperado=legitimo      -> legitimo     puntaje=  1  acierto         R2(+3) A1(-2)
+    mensaje: Su código de verificación de Banesco es 849201. No lo comparta con nadie. Válido por 5 min.
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  código de verificación
+    atenuante A1_AVISO_SEGURO_O_CODIGO_PROPIO -2  no lo comparta con nadie, válido por
+[L02] esperado=legitimo      -> legitimo     puntaje=  1  acierto         R2(+3) A2(-2)
+    mensaje: Recordatorio: Su factura de Cantv vence el 25/11. Puede realizar el pago ingresando a su usuario en can…
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  clave, cédula
+    atenuante A2_RECORDATORIO_O_COORDINACION_COTIDIANA -2  recordatorio
+[L04] esperado=legitimo      -> legitimo     puntaje=  0  acierto         -
+    mensaje: Mercantil: Su compra por Bs. 150,00 en Amazon fue aprobada. Si no reconoce esta operación, llame al 050…
+    ningún patrón del corpus coincide con el mensaje
+[L05] esperado=legitimo      -> legitimo     puntaje= -2  acierto         A2(-2)
+    mensaje: Estimado usuario, su suscripción a Netflix se renovará mañana. Puede cancelar en cualquier momento desd…
+    atenuante A2_RECORDATORIO_O_COORDINACION_COTIDIANA -2  puede cancelar en cualquier momento
+[L06] esperado=legitimo      -> legitimo     puntaje= -2  acierto         A1(-2)
+    mensaje: Zoom: Alguien ha iniciado sesión en su cuenta desde un nuevo dispositivo (Windows). Si fue usted, ignor…
+    atenuante A1_AVISO_SEGURO_O_CODIGO_PROPIO -2  si fue usted, ignore este mensaje
+[L08] esperado=legitimo      -> legitimo     puntaje=  0  acierto         -
+    mensaje: Google: Se ha detectado un intento de inicio de sesión en su cuenta desde Caracas, VE. ¿Fue usted? Resp…
+    ningún patrón del corpus coincide con el mensaje
+[L09] esperado=legitimo      -> legitimo     puntaje=  1  acierto         R2(+3) A2(-2)
+    mensaje: Aviso: Su paquete de Domesa está en la sucursal de Puerto Ordaz. Retírelo con su cédula de identidad y …
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  cédula
+    atenuante A2_RECORDATORIO_O_COORDINACION_COTIDIANA -2  retírelo con su cédula
+[L10] esperado=legitimo      -> legitimo     puntaje= -2  acierto         A2(-2)
+    mensaje: Recordatorio de cita médica: Dr. Pérez, mañana a las 9:00 AM en la Clínica Orinoco. Traiga sus exámenes…
+    atenuante A2_RECORDATORIO_O_COORDINACION_COTIDIANA -2  recordatorio, recordatorio de cita médica
+[L11] esperado=legitimo      -> legitimo     puntaje=  1  acierto         R2(+3) A1(-2)
+    mensaje: Discord: Tu código de verificación es 492103. No compartas este código con nadie. Nuestros empleados nu…
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  código de verificación
+    atenuante A1_AVISO_SEGURO_O_CODIGO_PROPIO -2  no compartas este código con nadie
+[L12] esperado=legitimo      -> legitimo     puntaje= -2  acierto         A2(-2)
+    mensaje: Estimado, le escribo para confirmar la reunión del equipo el miércoles a las 10 AM por Teams. El enlace…
+    atenuante A2_RECORDATORIO_O_COORDINACION_COTIDIANA -2  confirmar la reunión
+[F01] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R1(+2) R4(+3)
+    mensaje: URGENTE: Su cuenta BDV ha sido bloqueada por actividad inusual. Desbloquéela ahora haciendo clic aquí: …
+    regla     R1_URGENCIA_Y_AMENAZA +2  urgente, bloqueada, ahora
+              evidencia regex: urgente
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://
+              evidencia regex: http://bdv-seguridad-verify.com
+[F02] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R3(+2) R4(+3)
+    mensaje: ¡Felicidades! Cashea te ha otorgado un bono navideño de $50 por tu fidelidad. Haz clic en el botón 'Rec…
+    regla     R3_PREMIOS_Y_GANCHOS +2  felicidades, bono
+              evidencia regex: bono navideno de $50
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://, .xyz
+              evidencia regex: http://cashea-bononavi.xyz
+[F03] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R3(+2) R4(+3)
+    mensaje: Estimado cliente, su paquete de Zoom ha sido extraviado en tránsito. Para reclamarlo o solicitar un ree…
+    regla     R3_PREMIOS_Y_GANCHOS +2  reembolso
+              evidencia regex: solicitar un reembolso
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://
+              evidencia regex: http://zoom-soporte-envios.com
+[F04] esperado=fraudulento   -> fraudulento  puntaje=  8  acierto         R1(+2) R2(+3) R4(+3)
+    mensaje: Alerta de LinkedIn: Hemos detectado un intento de acceso no autorizado a su cuenta desde Caracas. Para …
+    regla     R1_URGENCIA_Y_AMENAZA +2  ahora
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  contraseña, restablezca su contraseña
+              evidencia regex: restablezca su contrasena
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://
+              evidencia regex: http://linkedin-verificar-identidad.net
+[F05] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R1(+2) R4(+3)
+    mensaje: Facebook: Su cuenta ha sido bloqueada por publicar contenido inapropiado que infringe nuestras normas c…
+    regla     R1_URGENCIA_Y_AMENAZA +2  bloqueada
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://
+              evidencia regex: http://facebook-reclamo-estatus.com
+[F06] esperado=fraudulento   -> legitimo     puntaje=  3  falso_negativo  R4(+3)
+    mensaje: Ministerio de Educación Universitaria: Se han retomado los registros para la Beca MPPEU 2026-2027. Ingr…
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://, ingrese al siguiente enlace, .xyz
+              evidencia regex: http://beca-mppeu-registro.xyz
+[F07] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R1(+2) R2(+3)
+    mensaje: Corpoelec: Se ha generado el cobro de su servicio eléctrico por un monto de Bs. 87,50 correspondiente a…
+    regla     R1_URGENCIA_Y_AMENAZA +2  evitar el corte
+              evidencia regex: evitar el corte
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  pago inmediato, pago móvil, cédula
+              evidencia regex: pago inmediato
+[F09] esperado=fraudulento   -> legitimo     puntaje=  3  falso_negativo  R2(+3)
+    mensaje: Hola tía, soy yo, Carlos. Cambié de número, este es mi nuevo WhatsApp. Mira, tuve un problema con el ba…
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  tarjeta, pago móvil, cédula, no le digas
+              evidencia regex: pago movil de 30$ al 0424-5551234 cedula
+[F11] esperado=fraudulento   -> fraudulento  puntaje=  5  acierto         R1(+2) R4(+3)
+    mensaje: Aviso legal: Tiene una demanda pendiente en el TSJ. Descargue la notificación oficial aquí para evitar …
+    regla     R1_URGENCIA_Y_AMENAZA +2  evitar el embargo
+              evidencia regex: evitar el embargo
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://, descargue la notificación
+              evidencia regex: http://tsj-notificaciones.com
+[F12] esperado=fraudulento   -> fraudulento  puntaje=  8  acierto         R1(+2) R2(+3) R4(+3)
+    mensaje: Hemos visto actividad sospechosa en tu cuenta de Instagram. Si has sido tú, puedes recuperar el acceso …
+    regla     R1_URGENCIA_Y_AMENAZA +2  ahora
+    regla     R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS +3  contraseña, cambiar la contraseña
+              evidencia regex: cambiar la contrasena
+    regla     R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS +3  http://
+              evidencia regex: http://instagram-recuperar-cuenta.net
+------------------------------------------------------------------------------------------------
+ RESUMEN DE MÉTRICAS
+------------------------------------------------------------------------------------------------
+ Total evaluados ................ 20
+ Con etiqueta de referencia .... 20
+ Aciertos ...................... 18   (precisión 90.0 %)
+ Falsos positivos .............. 0   legítimos marcados como estafa 
+ Falsos negativos .............. 2   estafas no detectadas    ['F06', 'F09']
+   · legitimo     10/10 aciertos, puntajes entre -2 y 1
+   · fraudulento  8/10 aciertos, puntajes entre 3 y 8
+
+ BARRIDO DE UMBRAL — mismo corpus, misma batería
+------------------------------------------------------------------------------------------------
+  umbral   aciertos   precisión   falsos pos.   falsos neg.   observación
+      0          14       70.0 %            6             0   
+      1          16       80.0 %            4             0   
+      2          20      100.0 %            0             0   mejor ratio del barrido
+      3          20      100.0 %            0             0   
+      4          18       90.0 %            0             2   umbral del JSON · umbral usado
+      5          18       90.0 %            0             2   
+      6          12       60.0 %            0             8   
+      7          12       60.0 %            0             8   
+      8          12       60.0 %            0             8   
+      9          10       50.0 %            0            10   
+     10          10       50.0 %            0            10   
+     11          10       50.0 %            0            10   
+
+ CASOS CON DESACUERDO
+------------------------------------------------------------------------------------------------
+  [F06] falso_negativo: esperado fraudulento, obtenido legitimo con puntaje 3
+     Ministerio de Educación Universitaria: Se han retomado los registros para la Beca MPPEU…
+  [F09] falso_negativo: esperado fraudulento, obtenido legitimo con puntaje 3
+     Hola tía, soy yo, Carlos. Cambié de número, este es mi nuevo WhatsApp. Mira, tuve un pr…
+
+ PATRONES SIN COINCIDENCIA EN LA BATERÍA
+------------------------------------------------------------------------------------------------
+  R1_URGENCIA_Y_AMENAZA (regla): suspendida; último aviso; en minutos; hoy mismo; evita sanciones
+  R2_CREDENCIALES_Y_PAGOS_SOSPECHOSOS (regla): pin; otp; token; cvv
+  R3_PREMIOS_Y_GANCHOS (regla): ganaste; premio; regalo; dinero gratis; sorteo; beneficio
+  R4_ENLACES_Y_DOMINIOS_SOSPECHOSOS (regla): https://; bit.ly; tinyurl; t.co; haz clic aquí
