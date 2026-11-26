@@ -37,7 +37,7 @@ Lenguaje-y-Compiladores/
 │   │   ├── Ejercicio1_caballo/            
 │   │   ├── Ejercicio2_polinomio/         
 │   │   ├── Ejercicio3_traductor/          
-│   │   └── guion*.txt, LinkVideo.txt      
+│   │   └── LinkVideo.txt      
 │   ├── Angie Urrieta/
 │   │   ├── Ejercicio1/                   
 │   │   ├── Ejercicio2/
