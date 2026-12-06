@@ -5,13 +5,37 @@ import { createRng, type Rng } from './rng'
 import {
   Environment,
   GNSS_INVALID,
+  PROXIMITY_MAX_DISTANCE,
   WIND_DRIFT_FACTOR,
   WIND_TAKEOFF_LIMIT,
   type EnvironmentLoad,
   type WindState,
 } from './environment'
+import {
+  BIRD_DETECTION_PROBABILITY,
+  BIRD_ULTRASONIC_RANGE,
+  CRANE_ARM_ALTITUDE,
+  CRANE_ARM_LENGTH,
+  CRANE_LANDING_CLEARANCE,
+  CRANE_MAST_HEIGHT,
+  CRANE_PIVOT,
+  BirdObstacle,
+  CraneObstacle,
+  MobileDroneObstacle,
+  StaticDroneObstacle,
+  type HazardPoint,
+  type Obstacle,
+} from './obstacles'
 
-export type FaultName = 'intruder' | 'battery' | 'proximity'
+export type FaultName = 'intruder' | 'dron_movil' | 'ave' | 'grua_operando' | 'battery' | 'proximity'
+const FAULT_LABELS: Record<FaultName, string> = {
+  intruder: 'intruso estatico',
+  dron_movil: 'dron movil',
+  ave: 'ave en merodeo',
+  grua_operando: 'grua en operacion',
+  battery: 'bateria critica',
+  proximity: 'sensor de proximidad degradado',
+}
 export const BATTERY_CRITICAL_PERCENT = 10
 export const OBSTACLE_DETECTION_DISTANCE = 6.5
 export const OBSTACLE_SAFETY_DISTANCE = 3.5
@@ -55,6 +79,16 @@ const EVASION_APPROACH_SPEED = 2.5
 const ROUTE_BLOCKED_READS = 3
 const ADVERSE_PERSISTENCE_SECONDS = 3
 const HOVER_DRAIN_PERCENT_PER_SECOND = 0.03
+const PROXIMITY_READ_INTERVAL = 0.12
+const MOBILE_DRONE_MIN_ALTITUDE = 6
+const MOBILE_DRONE_MAX_ALTITUDE = 12
+const MOBILE_DRONE_MIN_SPEED = 2
+const MOBILE_DRONE_MAX_SPEED = 4
+const MOBILE_DRONE_HALF_PATH = 22
+const MOBILE_CROSSING_MAX_OFFSET = 5
+const MOBILE_CROSSING_MIN_ANGLE = 30
+const MOBILE_CROSSING_MAX_ANGLE = 90
+const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const baseLandingPoint: Point = { x: 0, y: 0, z: 0.8 }
 const receiverRoofPoint: Point = { x: 89, y: 8, z: 9.5 }
 const DELIVERY_HOVER_ALTITUDE = 10.12
@@ -92,7 +126,7 @@ const routePlans: RoutePlan[] = [
   ]),
   makeRoutePlan('ZIGZAG ESTE', [
     { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 7, y: -29, z: 9 }, { x: 58, y: -29, z: 11 },
-    { x: 58, y: -8, z: 10 }, { x: 101, y: -8, z: 12 }, { x: 101, y: 14, z: 12 }, { x: 101, y: 34, z: 12 },
+    { x: 58, y: -19, z: 11 }, { x: 58, y: -8, z: 10 }, { x: 101, y: -8, z: 12 }, { x: 101, y: 14, z: 12 }, { x: 101, y: 34, z: 12 },
     { x: 79, y: 34, z: 11 }, { x: 58, y: 34, z: 11 }, { x: 40, y: 34, z: 10 }, { x: 40, y: 14, z: 10 },
     { x: 7, y: 14, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
   ], [
@@ -102,7 +136,7 @@ const routePlans: RoutePlan[] = [
   ]),
   makeRoutePlan('AVENIDAS CRUZADAS', [
     { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 58, y: -8, z: 10 },
-    { x: 58, y: -29, z: 11 }, { x: 101, y: -29, z: 12 }, { x: 101, y: -8, z: 11 }, { x: 101, y: 14, z: 12 },
+    { x: 58, y: -19, z: 10.5 }, { x: 58, y: -29, z: 11 }, { x: 101, y: -29, z: 12 }, { x: 101, y: -8, z: 11 }, { x: 101, y: 14, z: 12 },
     { x: 101, y: 34, z: 12 }, { x: 58, y: 34, z: 11 }, { x: 40, y: 34, z: 10 }, { x: 40, y: 14, z: 10 },
     { x: 40, y: -8, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
   ], [
@@ -196,6 +230,19 @@ export class FlightWorld {
   private emergencyWorld = worldPosition(emergencyZone)
   private readonly droneBody: THREE.Group
   private readonly intruderBody: THREE.Group
+  private readonly mobileDroneVisual: THREE.Group
+  private readonly birdVisual: THREE.Group
+  private readonly craneVisual: THREE.Group
+  private readonly craneArm: THREE.Group
+  private readonly craneLoad: THREE.Group
+  private readonly craneCable: THREE.Line
+  private readonly staticObstacle = new StaticDroneObstacle()
+  private readonly mobileObstacle: MobileDroneObstacle
+  private readonly birdObstacle: BirdObstacle
+  private readonly craneObstacle: CraneObstacle
+  private readonly obstacles: Obstacle[]
+  private proximityReadAt = -1
+  private proximityReadValue = PROXIMITY_MAX_DISTANCE
   private readonly rotors: THREE.Mesh[] = []
   private readonly trafficCars: TrafficCar[] = []
   private readonly trafficLights: TrafficLight[] = []
@@ -211,7 +258,6 @@ export class FlightWorld {
   private navigationGeneration = 0
   private resumeTarget: THREE.Vector3 | null = null
   private resumeMode: string | null = null
-  private intruderRoute: THREE.Vector3[] = []
   private avoidingIntruder = false
   private evasionAttempts = 0
   private readonly evasionAttemptLimit = 4
@@ -225,7 +271,7 @@ export class FlightWorld {
   private cargoPackage: THREE.Group | null = null
   private deliveredPackage: THREE.Group | null = null
   private deliveryMission = false
-  private lastValidDistance = 35
+  private lastValidDistance = PROXIMITY_MAX_DISTANCE
   private readonly rng: Rng = createRng(1)
   private readonly environment = new Environment(this.rng)
   private seed = 1
@@ -291,9 +337,23 @@ export class FlightWorld {
     this.drone.position.copy(worldPosition(baseLandingPoint))
     this.intruder = this.createDrone('#e85f56', 0.78)
     this.intruder.visible = false
+    this.mobileDroneVisual = this.createOctocopter('#e05a4f')
+    this.mobileDroneVisual.visible = false
+    this.birdVisual = this.createBird()
+    this.birdVisual.visible = false
+    const crane = this.createCrane()
+    this.craneVisual = crane.group
+    this.craneArm = crane.arm
+    this.craneLoad = crane.load
+    this.craneCable = crane.cable
     this.droneBody = this.drone
     this.intruderBody = this.intruder
-    this.scene.add(this.droneBody, this.intruderBody)
+    this.scene.add(this.droneBody, this.intruderBody, this.mobileDroneVisual, this.birdVisual, this.craneVisual)
+    this.mobileObstacle = new MobileDroneObstacle()
+    this.birdObstacle = new BirdObstacle(this.rng, () => this.drone.position)
+    this.craneObstacle = new CraneObstacle(this.rng)
+    this.obstacles = [this.staticObstacle, this.mobileObstacle, this.birdObstacle, this.craneObstacle]
+    this.syncObstacleVisuals()
 
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(container)
@@ -913,6 +973,105 @@ export class FlightWorld {
     return group
   }
 
+  private createOctocopter(color: string): THREE.Group {
+    const group = new THREE.Group()
+    group.scale.setScalar(0.62)
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.8), new THREE.MeshStandardMaterial({ color, metalness: 0.16, roughness: 0.4 }))
+    body.castShadow = true
+    group.add(body)
+    const armMaterial = new THREE.MeshStandardMaterial({ color: '#2f3834', metalness: 0.3, roughness: 0.5 })
+    const rotorMaterial = new THREE.MeshStandardMaterial({ color: '#f1d49b', transparent: true, opacity: 0.72 })
+    for (let index = 0; index < 8; index += 1) {
+      const angle = index * Math.PI / 4
+      const direction = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle))
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.055, 0.09), armMaterial)
+      arm.position.copy(direction.clone().multiplyScalar(0.75))
+      arm.rotation.y = angle - Math.PI / 2
+      const rotor = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.03, 0.1), rotorMaterial)
+      rotor.position.copy(direction.clone().multiplyScalar(1.42)).setY(0.13)
+      rotor.rotation.y = angle + Math.PI / 2
+      rotor.castShadow = true
+      group.add(arm, rotor)
+    }
+    return group
+  }
+
+  private createBird(): THREE.Group {
+    const group = new THREE.Group()
+    const feather = new THREE.MeshStandardMaterial({ color: '#4c5650', roughness: 0.85 })
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10), feather)
+    body.scale.set(1, 0.85, 1.5)
+    body.castShadow = true
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), feather)
+    head.position.set(0, 0.08, 0.32)
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 8), new THREE.MeshStandardMaterial({ color: '#c9a05b' }))
+    beak.rotation.x = Math.PI / 2
+    beak.position.set(0, 0.07, 0.48)
+    const wingMaterial = new THREE.MeshStandardMaterial({ color: '#5d6861', roughness: 0.9, side: THREE.DoubleSide })
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.025, 0.28), wingMaterial)
+      wing.position.set(side * 0.3, 0.02, -0.02)
+      wing.rotation.z = side * 0.22
+      wing.castShadow = true
+      group.add(wing)
+    }
+    group.add(body, head, beak)
+    return group
+  }
+
+  private createCrane(): { group: THREE.Group; arm: THREE.Group; load: THREE.Group; cable: THREE.Line } {
+    const group = new THREE.Group()
+    group.position.set(CRANE_PIVOT.x, 0, CRANE_PIVOT.y)
+    const steel = new THREE.MeshStandardMaterial({ color: '#c9a04f', roughness: 0.6, metalness: 0.28 })
+    const darkSteel = new THREE.MeshStandardMaterial({ color: '#55605a', roughness: 0.7, metalness: 0.2 })
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.6, 4.6), new THREE.MeshStandardMaterial({ color: '#7c8579', roughness: 0.95 }))
+    base.position.y = 0.3
+    base.castShadow = true
+    base.receiveShadow = true
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, CRANE_MAST_HEIGHT, 8), steel)
+    mast.position.y = CRANE_MAST_HEIGHT / 2
+    mast.castShadow = true
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 1.1), darkSteel)
+    cab.position.set(0.9, 9.8, 0)
+    cab.castShadow = true
+    group.add(base, mast, cab)
+
+    const arm = new THREE.Group()
+    arm.position.y = CRANE_ARM_ALTITUDE
+    const boom = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.55, CRANE_ARM_LENGTH), steel)
+    boom.position.z = -CRANE_ARM_LENGTH / 2
+    boom.castShadow = true
+    const counterBoom = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 4), steel)
+    counterBoom.position.set(0, 0, 2)
+    counterBoom.castShadow = true
+    const counterweight = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.2), darkSteel)
+    counterweight.position.set(0, -0.5, 4.2)
+    counterweight.castShadow = true
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.3, 10), darkSteel)
+    tip.rotation.z = Math.PI / 2
+    tip.position.set(0, 0, -CRANE_ARM_LENGTH)
+    arm.add(boom, counterBoom, counterweight, tip)
+
+    const cableGeometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, -CRANE_ARM_LENGTH),
+      new THREE.Vector3(0, -6, -CRANE_ARM_LENGTH),
+    ])
+    const cable = new THREE.Line(cableGeometry, new THREE.LineBasicMaterial({ color: '#3c4640' }))
+    const load = new THREE.Group()
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 6, 12), darkSteel)
+    hook.rotation.x = Math.PI / 2
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.1), new THREE.MeshStandardMaterial({ color: '#8d6a45', roughness: 0.9 }))
+    crate.position.y = -0.65
+    crate.castShadow = true
+    const straps = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.94, 0.18), new THREE.MeshStandardMaterial({ color: '#d2b477', roughness: 0.8 }))
+    straps.position.y = -0.65
+    load.add(hook, crate, straps)
+    load.position.set(0, -6, -CRANE_ARM_LENGTH)
+    arm.add(cable, load)
+    group.add(arm)
+    return { group, arm, load, cable }
+  }
+
   private createPackage(): THREE.Group {
     const packageGroup = new THREE.Group()
     packageGroup.name = 'payload'
@@ -979,11 +1138,11 @@ export class FlightWorld {
       for (const message of this.environment.drainEvents()) {
         window.dispatchEvent(new CustomEvent('aerol-log', { detail: message }))
       }
+      this.updateObstacles(simulationDelta)
       this.applyWindDrift(simulationDelta)
       this.updateSensing(simulationDelta)
       this.checkLastResort()
     }
-    // El intruso permanece inmovil como obstaculo fijo sobre la ruta.
     if (!this.paused) this.propellerAngle += delta * (this.motorsArmed ? 38 : 5)
     for (const [index, rotor] of this.rotors.entries()) rotor.rotation.y = this.propellerAngle * (index % 2 ? 1 : -1)
     this.updateCamera()
@@ -999,7 +1158,7 @@ export class FlightWorld {
   private advanceFlight(delta: number): void {
     if (!this.target) return
     if ((this.currentMode === 'PATRULLA' || this.currentMode === 'NAVEGACION' || this.currentMode === 'RETORNO A BASE')
-      && this.intruder.visible
+      && this.hasActiveObstacle()
       && this.readObstacleDistance() <= OBSTACLE_DETECTION_DISTANCE
       && !this.resumeTarget) {
       this.resumeTarget = this.target.clone()
@@ -1007,7 +1166,7 @@ export class FlightWorld {
       this.target = null
       this.currentMode = 'PREPARACION DE EVASION'
       this.speed = EVASION_APPROACH_SPEED
-      window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Intruso dentro del rango de 6.5 m; velocidad reducida para maniobrar' }))
+      window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Obstaculo dentro del rango de 6.5 m; velocidad reducida para maniobrar' }))
       if (this.targetResolver) {
         this.targetResolver()
         this.targetResolver = null
@@ -1114,6 +1273,44 @@ export class FlightWorld {
     return this.payloadReleased
   }
 
+  private activeObstaclePath(): THREE.Vector3[] {
+    const isDeliveryReturn = this.deliveryMission && this.currentMode === 'RETORNO A BASE'
+    if (isDeliveryReturn) return deliveryReturnRoute.slice(this.deliveryReturnIndex).map(worldPosition)
+    if (this.deliveryMission) {
+      return deliveryApproach.slice(this.deliveryApproachIndex).map(worldPosition).concat(worldPosition(deliveryPoint))
+    }
+    return this.routeWorld.slice(Math.max(0, this.routeIndex))
+  }
+
+  private launchMobileIntruder(): void {
+    const path = [this.drone.position.clone(), ...this.activeObstaclePath()]
+    if (path.length < 2) return
+    const ahead = this.findRoutePointAhead(path, OBSTACLE_PLACEMENT_AHEAD)
+    const from = path[ahead.index]
+    const to = path[Math.min(ahead.index + 1, path.length - 1)]
+    const routeDirection = to.clone().sub(from).setY(0)
+    if (routeDirection.lengthSq() < 0.0001) routeDirection.set(1, 0, 0)
+    routeDirection.normalize()
+    const side = new THREE.Vector3(routeDirection.z, 0, -routeDirection.x)
+    const offset = this.rng.range(0, MOBILE_CROSSING_MAX_OFFSET) * (this.rng.chance(0.5) ? 1 : -1)
+    const crossing = ahead.point.clone().addScaledVector(side, offset)
+    crossing.y = THREE.MathUtils.clamp(
+      this.drone.position.y + this.rng.range(-1.5, 1.5),
+      MOBILE_DRONE_MIN_ALTITUDE,
+      MOBILE_DRONE_MAX_ALTITUDE,
+    )
+    const angle = THREE.MathUtils.degToRad(this.rng.range(MOBILE_CROSSING_MIN_ANGLE, MOBILE_CROSSING_MAX_ANGLE))
+      * (this.rng.chance(0.5) ? 1 : -1)
+    const crossingDirection = routeDirection.clone().applyAxisAngle(Y_AXIS, angle)
+    const start = crossing.clone().addScaledVector(crossingDirection, -MOBILE_DRONE_HALF_PATH)
+    const end = crossing.clone().addScaledVector(crossingDirection, MOBILE_DRONE_HALF_PATH)
+    const speed = this.rng.range(MOBILE_DRONE_MIN_SPEED, MOBILE_DRONE_MAX_SPEED)
+    this.mobileObstacle.spawn(start, end, speed)
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: `Dron movil: cruce oblicuo a ${speed.toFixed(1)} m/s, altitud ${crossing.y.toFixed(1)} m`,
+    }))
+  }
+
   private findRoutePointAhead(path: THREE.Vector3[], distanceAhead: number): { point: THREE.Vector3; index: number } {
     if (path.length === 0) return { point: this.drone.position.clone(), index: 0 }
     let bestIndex = 0
@@ -1147,10 +1344,57 @@ export class FlightWorld {
     return { point: path[path.length - 1].clone(), index: Math.max(0, path.length - 2) }
   }
 
+  private distanceToHazard(point: THREE.Vector3, hazard: HazardPoint): number {
+    return Math.max(0, point.distanceTo(hazard.position) - hazard.radius)
+  }
+
+  private obstacleDistanceFrom(point: THREE.Vector3, obstacle: Obstacle, projectedSeconds = 0): number {
+    let best = PROXIMITY_MAX_DISTANCE
+    for (const hazard of obstacle.hazardPoints(projectedSeconds)) {
+      best = Math.min(best, this.distanceToHazard(point, hazard))
+    }
+    return best
+  }
+
   private actualObstacleDistance(): number {
-    return this.intruder.visible
-      ? Math.max(0, this.drone.position.distanceTo(this.intruder.position) - 0.55)
-      : 35
+    let best = PROXIMITY_MAX_DISTANCE
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.activo || !obstacle.visible) continue
+      best = Math.min(best, this.obstacleDistanceFrom(this.drone.position, obstacle))
+    }
+    return best
+  }
+
+  private nearestObstacle(): Obstacle | null {
+    let best: Obstacle | null = null
+    let bestDistance = PROXIMITY_MAX_DISTANCE
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.activo || !obstacle.visible) continue
+      const distance = this.obstacleDistanceFrom(this.drone.position, obstacle)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = obstacle
+      }
+    }
+    return best
+  }
+
+  private nearestHazard(obstacle: Obstacle): HazardPoint {
+    const hazards = obstacle.hazardPoints()
+    let best = hazards[0]
+    let bestDistance = this.distanceToHazard(this.drone.position, best)
+    for (const hazard of hazards) {
+      const distance = this.distanceToHazard(this.drone.position, hazard)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = hazard
+      }
+    }
+    return best
+  }
+
+  private hasActiveObstacle(): boolean {
+    return this.obstacles.some((obstacle) => obstacle.activo && obstacle.visible && obstacle.detectable)
   }
 
   private proximitySensorValid(): boolean {
@@ -1163,9 +1407,61 @@ export class FlightWorld {
 
   private readObstacleDistance(): number {
     if (!this.proximitySensorValid()) return this.lastValidDistance
-    const distance = this.environment.readProximity(this.actualObstacleDistance())
-    this.lastValidDistance = distance
-    return distance
+    if (this.proximityReadAt >= 0 && this.simClock - this.proximityReadAt < PROXIMITY_READ_INTERVAL) {
+      return this.proximityReadValue
+    }
+    let candidate: { distance: number; bird: boolean } | null = null
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.activo || !obstacle.visible || !obstacle.detectable) continue
+      const distance = this.obstacleDistanceFrom(this.drone.position, obstacle)
+      if (obstacle.tipo === 'ave') {
+        const detectionChance = distance <= BIRD_ULTRASONIC_RANGE ? 1 : BIRD_DETECTION_PROBABILITY
+        if (!this.rng.chance(detectionChance)) continue
+      }
+      if (!candidate || distance < candidate.distance) {
+        candidate = { distance, bird: obstacle.tipo === 'ave' }
+      }
+    }
+    let reading = PROXIMITY_MAX_DISTANCE
+    if (candidate) {
+      if (candidate.bird) this.environment.noteLowConfidence()
+      reading = this.environment.readProximity(candidate.distance)
+    }
+    this.lastValidDistance = reading
+    this.proximityReadAt = this.simClock
+    this.proximityReadValue = reading
+    return reading
+  }
+
+  private updateObstacles(delta: number): void {
+    for (const obstacle of this.obstacles) obstacle.actualizar(delta)
+    if (this.mobileObstacle.awaitingLaunch) this.launchMobileIntruder()
+    this.syncObstacleVisuals()
+  }
+
+  private syncObstacleVisuals(): void {
+    this.intruder.position.copy(this.staticObstacle.position)
+    this.intruder.visible = this.staticObstacle.activo
+    this.mobileDroneVisual.position.copy(this.mobileObstacle.position)
+    this.mobileDroneVisual.visible = this.mobileObstacle.visible
+    if (this.mobileObstacle.velocity.lengthSq() > 0.001) {
+      this.mobileDroneVisual.rotation.y = Math.atan2(this.mobileObstacle.velocity.x, this.mobileObstacle.velocity.z)
+    }
+    this.birdVisual.position.copy(this.birdObstacle.position)
+    this.birdVisual.visible = this.birdObstacle.visible
+    if (this.birdObstacle.velocity.lengthSq() > 0.001) {
+      this.birdVisual.rotation.y = Math.atan2(this.birdObstacle.velocity.x, this.birdObstacle.velocity.z)
+    }
+    this.craneArm.rotation.y = this.craneObstacle.armAngle
+    const pendulumOffset = this.craneObstacle.pendulumOffset
+    const loadHeight = this.craneObstacle.loadHeight - CRANE_ARM_ALTITUDE
+    this.craneLoad.position.set(pendulumOffset, loadHeight, -CRANE_ARM_LENGTH)
+    this.craneLoad.rotation.z = -pendulumOffset * 0.35
+    const cablePositions = this.craneCable.geometry.getAttribute('position') as THREE.BufferAttribute
+    cablePositions.setXYZ(0, 0, 0, -CRANE_ARM_LENGTH)
+    cablePositions.setXYZ(1, pendulumOffset, loadHeight, -CRANE_ARM_LENGTH)
+    cablePositions.needsUpdate = true
+    this.craneCable.geometry.computeBoundingSphere()
   }
 
   private environmentLoad(): EnvironmentLoad {
@@ -1217,6 +1513,22 @@ export class FlightWorld {
       && point.y <= structure.height + 0.9 + margin
   }
 
+  private blockedByObstacle(point: THREE.Vector3): string | null {
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.activo || !obstacle.visible) continue
+      const projections = obstacle.tipo === 'grua' ? [0, 2] : [0]
+      for (const seconds of projections) {
+        for (const hazard of obstacle.hazardPoints(seconds)) {
+          if (point.distanceTo(hazard.position) < OBSTACLE_SAFETY_DISTANCE + hazard.radius) {
+            const label = obstacle.tipo === 'grua' ? 'la grua' : obstacle.tipo === 'ave' ? 'el ave' : 'el dron'
+            return `separacion de ${label}`
+          }
+        }
+      }
+    }
+    return null
+  }
+
   private evasionPathBlocker(start: THREE.Vector3, destination: THREE.Vector3): string | null {
     if (destination.y > MAX_OPERATIONAL_ALTITUDE || destination.y < 0.8) return 'limite vertical'
     const safetyMargin = 2.5
@@ -1229,40 +1541,42 @@ export class FlightWorld {
         if (point.y < 0.8 || point.y > MAX_OPERATIONAL_ALTITUDE) return 'limite vertical'
         if (this.isInsideStructure(point, structure, actualMargin)) return `volumen de ${structure.name}`
         if (!startInsideSafetyMargin && this.isInsideStructure(point, structure, safetyMargin)) return `margen de ${structure.name}`
-        if (this.intruder.visible && point.distanceTo(this.intruder.position) < OBSTACLE_SAFETY_DISTANCE + 0.55) return 'separacion del intruso'
+        const obstacleBlock = this.blockedByObstacle(point)
+        if (obstacleBlock) return obstacleBlock
       }
       if (this.isInsideStructure(destination, structure, safetyMargin)) return `margen de ${structure.name}`
     }
     return null
   }
 
-  private advanceRouteIndexPastIntruder(): void {
-    if (!this.intruder.visible || this.routeWorld.length < 2) return
+  private advanceRouteIndexPastObstacle(obstacle: Obstacle): void {
+    if (!obstacle.activo || this.routeWorld.length < 2) return
     let nearestSegment = Math.max(0, this.routeIndex - 1)
     let nearestDistance = Number.POSITIVE_INFINITY
     for (let index = nearestSegment; index < this.routeWorld.length - 1; index += 1) {
       const start = this.routeWorld[index]
       const segment = this.routeWorld[index + 1].clone().sub(start)
       const t = segment.lengthSq() > 0
-        ? THREE.MathUtils.clamp(segment.dot(this.intruder.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
+        ? THREE.MathUtils.clamp(segment.dot(obstacle.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
         : 0
       const projected = start.clone().addScaledVector(segment, t)
-      const distance = projected.distanceTo(this.intruder.position)
+      const distance = projected.distanceTo(obstacle.position)
       if (distance < nearestDistance) {
         nearestDistance = distance
         nearestSegment = index
       }
     }
     let nextIndex = Math.max(this.routeIndex, nearestSegment + 1)
-    while (nextIndex < this.routeWorld.length - 1 && this.routeWorld[nextIndex].distanceTo(this.intruder.position) < 6) {
+    while (nextIndex < this.routeWorld.length - 1
+      && this.obstacleDistanceFrom(this.routeWorld[nextIndex], obstacle) < OBSTACLE_DETECTION_DISTANCE) {
       nextIndex += 1
     }
     this.routeIndex = nextIndex
     this.waypoint = Math.max(this.waypoint, this.routeIndex - 1)
   }
 
-  private advanceDeliveryApproachPastIntruder(routeDirection: THREE.Vector3): void {
-    if (!this.intruder.visible) return
+  private advanceDeliveryApproachPastObstacle(obstacle: Obstacle, routeDirection: THREE.Vector3): void {
+    if (!obstacle.activo) return
     const remaining = deliveryApproach.slice(this.deliveryApproachIndex).map(worldPosition)
     const path = [this.drone.position.clone(), ...remaining]
     if (path.length < 2) return
@@ -1272,10 +1586,10 @@ export class FlightWorld {
       const start = path[index]
       const segment = path[index + 1].clone().sub(start)
       const t = segment.lengthSq() > 0
-        ? THREE.MathUtils.clamp(segment.dot(this.intruder.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
+        ? THREE.MathUtils.clamp(segment.dot(obstacle.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
         : 0
       const projected = start.clone().addScaledVector(segment, t)
-      const distance = projected.distanceTo(this.intruder.position)
+      const distance = projected.distanceTo(obstacle.position)
       if (distance < nearestDistance) {
         nearestDistance = distance
         nearestSegment = index
@@ -1284,29 +1598,34 @@ export class FlightWorld {
     let nextIndex = this.deliveryApproachIndex + nearestSegment
     while (nextIndex < deliveryApproach.length) {
       const waypoint = worldPosition(deliveryApproach[nextIndex])
-      const relativePosition = waypoint.clone().sub(this.intruder.position)
-      if (relativePosition.dot(routeDirection) >= 6 && relativePosition.length() >= 6) break
+      const relativePosition = waypoint.clone().sub(obstacle.position)
+      const clear = this.obstacleDistanceFrom(waypoint, obstacle) >= OBSTACLE_DETECTION_DISTANCE
+      if (relativePosition.dot(routeDirection) >= 6 && clear) break
       nextIndex += 1
     }
     this.deliveryApproachIndex = Math.min(nextIndex, deliveryApproach.length)
   }
 
-  private advanceDeliveryReturnPastIntruder(routeDirection: THREE.Vector3): void {
-    if (!this.intruder.visible) return
+  private advanceDeliveryReturnPastObstacle(obstacle: Obstacle, routeDirection: THREE.Vector3): void {
+    if (!obstacle.activo) return
     while (this.deliveryReturnIndex < deliveryReturnRoute.length) {
       const waypoint = worldPosition(deliveryReturnRoute[this.deliveryReturnIndex])
-      const relativePosition = waypoint.clone().sub(this.intruder.position)
-      if (relativePosition.dot(routeDirection) >= 6 && relativePosition.length() >= 6) break
+      const relativePosition = waypoint.clone().sub(obstacle.position)
+      const clear = this.obstacleDistanceFrom(waypoint, obstacle) >= OBSTACLE_DETECTION_DISTANCE
+      if (relativePosition.dot(routeDirection) >= 6 && clear) break
       this.deliveryReturnIndex += 1
     }
   }
 
-  private hasClearedIntruder(routeDirection: THREE.Vector3): boolean {
-    if (!this.intruder.visible) return true
-    if (this.readObstacleDistance() < OBSTACLE_SAFETY_DISTANCE) return false
-    const relativePosition = this.drone.position.clone().sub(this.intruder.position)
+  private hasClearedObstacle(obstacle: Obstacle, routeDirection: THREE.Vector3): boolean {
+    if (!obstacle.activo || !obstacle.visible) return true
+    const distance = this.obstacleDistanceFrom(this.drone.position, obstacle)
+    if (distance < OBSTACLE_SAFETY_DISTANCE) return false
+    if (distance >= OBSTACLE_DETECTION_DISTANCE) return true
+    const hazardPosition = this.nearestHazard(obstacle).position
+    const relativePosition = this.drone.position.clone().sub(hazardPosition)
     return relativePosition.dot(routeDirection) >= 2.5
-      || Math.abs(relativePosition.y) >= OBSTACLE_SAFETY_DISTANCE + 0.55
+      || Math.abs(relativePosition.y) >= OBSTACLE_SAFETY_DISTANCE + obstacle.radio
   }
 
   private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
@@ -1426,9 +1745,10 @@ export class FlightWorld {
         return
       }
       case 'ascenso_compensatorio': {
-        if (!this.intruder.visible || !this.resumeTarget || this.faults.has('proximity')) {
+        const obstacle = this.nearestObstacle()
+        if (!obstacle || !this.resumeTarget || this.faults.has('proximity')) {
           this.evasionSucceeded = false
-          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Evasion no disponible: intruso ausente o sensor invalido' }))
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Evasion no disponible: obstaculo ausente o sensor invalido' }))
           return
         }
         this.evasionSucceeded = false
@@ -1436,7 +1756,9 @@ export class FlightWorld {
         const direction = routeTarget.clone().sub(this.drone.position).setY(0).normalize()
         if (direction.lengthSq() === 0) direction.set(1, 0, 0)
         const start = this.drone.position.clone()
-        const obstacleVector = this.intruder.position.clone().sub(start)
+        const obstaclePoint = this.nearestHazard(obstacle)
+        const obstaclePosition = obstaclePoint.position
+        const obstacleVector = obstaclePosition.clone().sub(start)
         const forwardDistance = Math.max(9, obstacleVector.dot(direction) + 5)
         const rightSide = new THREE.Vector3(direction.z, 0, -direction.x)
         const leftSide = rightSide.clone().negate()
@@ -1450,8 +1772,8 @@ export class FlightWorld {
             points: [start.clone().add(offset), start.clone().add(offset).addScaledVector(direction, forwardDistance)],
           }
         })
-        const ascentAltitude = Math.min(MAX_OPERATIONAL_ALTITUDE, Math.max(start.y + 4, this.intruder.position.y + 4.1))
-        const descentAltitude = Math.max(0.8, Math.min(start.y - 4, this.intruder.position.y - 4.1))
+        const ascentAltitude = Math.min(MAX_OPERATIONAL_ALTITUDE, Math.max(start.y + 4, obstaclePosition.y + 4.1))
+        const descentAltitude = Math.max(0.8, Math.min(start.y - 4, obstaclePosition.y - 4.1))
         const verticalPlans = [
           { name: 'ascenso compensatorio', altitude: ascentAltitude },
           { name: 'descenso controlado', altitude: descentAltitude },
@@ -1465,7 +1787,7 @@ export class FlightWorld {
           }))
         const plans = [...sidePlans, ...verticalPlans]
         this.avoidingIntruder = true
-        while (this.evasionAttempts < this.evasionAttemptLimit && !this.hasClearedIntruder(direction)) {
+        while (this.evasionAttempts < this.evasionAttemptLimit && !this.hasClearedObstacle(obstacle, direction)) {
           const plan = plans[this.evasionAttempts]
           if (!plan) break
           this.evasionAttempts += 1
@@ -1486,16 +1808,16 @@ export class FlightWorld {
           }
         }
         this.avoidingIntruder = false
-        if (!this.hasClearedIntruder(direction)) {
+        if (!this.hasClearedObstacle(obstacle, direction)) {
           this.currentMode = 'EVASION AGOTADA'
-          window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Fallo de evasión: ${this.evasionAttempts}/${this.evasionAttemptLimit} intentos sin rebasar al intruso` }))
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Fallo de evasion: ${this.evasionAttempts}/${this.evasionAttemptLimit} intentos sin rebasar el obstaculo` }))
         } else {
           if (this.deliveryMission && this.resumeMode === 'RETORNO A BASE') {
-            this.advanceDeliveryReturnPastIntruder(direction)
+            this.advanceDeliveryReturnPastObstacle(obstacle, direction)
           } else if (this.deliveryMission) {
-            this.advanceDeliveryApproachPastIntruder(direction)
+            this.advanceDeliveryApproachPastObstacle(obstacle, direction)
           } else {
-            this.advanceRouteIndexPastIntruder()
+            this.advanceRouteIndexPastObstacle(obstacle)
           }
           this.currentMode = 'EVASION COMPLETADA'
           this.evasionSucceeded = true
@@ -1633,7 +1955,8 @@ export class FlightWorld {
           this.currentMode = 'EVASION AGOTADA'
           return
         }
-        this.advanceDeliveryReturnPastIntruder(routeDirection)
+        const obstacle = this.nearestObstacle()
+        if (obstacle) this.advanceDeliveryReturnPastObstacle(obstacle, routeDirection)
         index = this.deliveryReturnIndex - 1
       }
     }
@@ -1671,6 +1994,7 @@ export class FlightWorld {
   private isSafeLandingSite(point: Point): boolean {
     const streetClearance = 5
     const buildingClearance = 2.5
+    if (Math.hypot(point.x - CRANE_PIVOT.x, point.y - CRANE_PIVOT.y) < CRANE_LANDING_CLEARANCE) return false
     if ([-29, -8, 14, 34].some((streetY) => Math.abs(point.y - streetY) < streetClearance)) return false
     if ([7, 40, 58, 79, 101].some((streetX) => Math.abs(point.x - streetX) < streetClearance)) return false
     return structures.every((structure) =>
@@ -1728,29 +2052,39 @@ export class FlightWorld {
     } else {
       this.faults.add(fault)
     }
-    if (fault === 'battery' && this.faults.has(fault)) this.battery = BATTERY_CRITICAL_PERCENT - 1
+    const active = this.faults.has(fault)
+    if (fault === 'battery' && active) this.battery = BATTERY_CRITICAL_PERCENT - 1
     if (fault === 'intruder') {
-      this.intruder.visible = this.faults.has(fault)
+      this.staticObstacle.activo = active
+      this.staticObstacle.visible = active
       this.evasionSucceeded = false
-      if (this.intruder.visible) this.evasionAttempts = 0
-      if (this.intruder.visible) {
-        const isDeliveryReturn = this.deliveryMission && this.currentMode === 'RETORNO A BASE'
-        const activePath = isDeliveryReturn
-          ? deliveryReturnRoute.slice(this.deliveryReturnIndex).map(worldPosition)
-          : this.deliveryMission
-            ? deliveryApproach.slice(this.deliveryApproachIndex).map(worldPosition).concat(worldPosition(deliveryPoint))
-            : this.routeWorld.slice(Math.max(0, this.routeIndex))
-        const basePath = [this.drone.position.clone(), ...activePath]
-        this.intruderRoute = basePath.length > 1 ? basePath : this.routeWorld
-        const ahead = this.findRoutePointAhead(this.intruderRoute, OBSTACLE_PLACEMENT_AHEAD)
-        this.intruder.position.copy(ahead.point)
-        this.intruderRoute = [ahead.point, ...this.intruderRoute.slice(ahead.index + 1)]
-      } else {
-        this.intruderRoute = []
+      if (active) {
+        const path = [this.drone.position.clone(), ...this.activeObstaclePath()]
+        const basePath = path.length > 1 ? path : this.routeWorld
+        const ahead = this.findRoutePointAhead(basePath, OBSTACLE_PLACEMENT_AHEAD)
+        this.staticObstacle.place(ahead.point)
         this.evasionAttempts = 0
       }
+    } else if (fault === 'dron_movil') {
+      this.evasionSucceeded = false
+      if (active) {
+        this.mobileObstacle.activo = true
+        this.evasionAttempts = 0
+        this.launchMobileIntruder()
+      } else {
+        this.mobileObstacle.stop()
+      }
+    } else if (fault === 'ave') {
+      if (active) this.birdObstacle.activate()
+      else this.birdObstacle.deactivate()
+    } else if (fault === 'grua_operando') {
+      this.craneObstacle.setOperating(active)
     }
-    window.dispatchEvent(new CustomEvent('aerol-log', { detail: this.faults.has(fault) ? `Inyeccion activa: ${fault}` : `Inyeccion retirada: ${fault}` }))
+    this.proximityReadAt = -1
+    this.syncObstacleVisuals()
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: active ? `Inyeccion activa: ${FAULT_LABELS[fault]}` : `Inyeccion retirada: ${FAULT_LABELS[fault]}`,
+    }))
     this.onUpdate(this.snapshot())
   }
 
@@ -1766,12 +2100,16 @@ export class FlightWorld {
     this.clearRouteVisuals()
     this.createRoute()
     window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Ruta urbana seleccionada: ${activeRouteName}` }))
-    this.intruderRoute = []
     this.avoidingIntruder = false
     this.evasionAttempts = 0
     this.evasionSucceeded = false
     this.faults.clear()
-    this.intruder.visible = false
+    this.staticObstacle.activo = false
+    this.staticObstacle.visible = false
+    this.mobileObstacle.stop()
+    this.birdObstacle.deactivate()
+    this.craneObstacle.reset()
+    this.syncObstacleVisuals()
     if (this.deliveredPackage) {
       this.scene.remove(this.deliveredPackage)
       this.deliveredPackage = null
@@ -1791,7 +2129,9 @@ export class FlightWorld {
     this.waypoint = 0
     this.deliveryApproachIndex = 0
     this.deliveryReturnIndex = 0
-    this.lastValidDistance = 35
+    this.lastValidDistance = PROXIMITY_MAX_DISTANCE
+    this.proximityReadAt = -1
+    this.proximityReadValue = PROXIMITY_MAX_DISTANCE
     this.simClock = 0
     this.obstacleCloseReads = 0
     this.adverseSince = null

@@ -232,9 +232,12 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <details class="panel fault-panel">
         <summary><span class="summary-index">03</span><span>Inyeccion de fallas</span><span class="summary-meta" id="fault-count">0 ACTIVAS</span></summary>
         <div class="panel-content fault-content">
-          <label class="fault-option"><input type="checkbox" data-fault="intruder"><span class="fault-copy"><strong>Intruso en trayectoria</strong><small>Obstaculo estatico · ${OBSTACLE_PLACEMENT_AHEAD} m por delante</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="intruder"><span class="fault-copy"><strong>Intruso estatico</strong><small>Hover determinista · ${OBSTACLE_PLACEMENT_AHEAD} m por delante</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="dron_movil"><span class="fault-copy"><strong>Dron movil no cooperativo</strong><small>Cruce oblicuo 30-90 deg · 2-4 m/s · 6-12 m</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="ave"><span class="fault-copy"><strong>Ave en merodeo</strong><small>Deteccion optica 70% · lecturas inestables</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="grua_operando"><span class="fault-copy"><strong>Grua en operacion</strong><small>Barrido 0.05 rad/s · carga colgante</small></span><span class="fault-indicator"></span></label>
           <label class="fault-option"><input type="checkbox" data-fault="battery"><span class="fault-copy"><strong>Bateria critica</strong><small>Carga inicial al 9% · calculo RTL</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="proximity"><span class="fault-copy"><strong>Sensor de proximidad degradado</strong><small>Lectura obsoleta/no valida · unica falla adicional</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="proximity"><span class="fault-copy"><strong>Sensor de proximidad degradado</strong><small>Lectura obsoleta/no valida</small></span><span class="fault-indicator"></span></label>
         </div>
       </details>
 

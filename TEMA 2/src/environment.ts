@@ -22,6 +22,7 @@ export const PROXIMITY_NOISE_SIGMA = 0.15
 export const PROXIMITY_QUANTUM = 0.05
 export const PROXIMITY_DROPOUT_PROBABILITY = 0.015
 export const PROXIMITY_CONFIDENCE_HOLD = 0.5
+export const PROXIMITY_MAX_DISTANCE = 35
 export const WIND_DRIFT_FACTOR = 0.25
 
 const WIND_BASE_MAX = 12
@@ -46,7 +47,7 @@ export class Environment {
   private gnssErrorX = 0
   private gnssErrorZ = 0
   private temperatureValue = 24
-  private lastProximity = 35
+  private lastProximity = PROXIMITY_MAX_DISTANCE
   private lowConfidenceUntil = 0
   private load: EnvironmentLoad = { airborne: false, ascending: false, evading: false, battery: 100 }
   private events: string[] = []
@@ -107,13 +108,17 @@ export class Environment {
 
   readProximity(realDistance: number): number {
     if (this.rng.chance(PROXIMITY_DROPOUT_PROBABILITY)) {
-      this.lowConfidenceUntil = this.elapsed + PROXIMITY_CONFIDENCE_HOLD
+      this.noteLowConfidence()
       return this.lastProximity
     }
     const noisy = Math.max(0, realDistance + this.rng.gaussian(0, PROXIMITY_NOISE_SIGMA))
     const quantized = Math.round(noisy / PROXIMITY_QUANTUM) * PROXIMITY_QUANTUM
     this.lastProximity = quantized
     return quantized
+  }
+
+  noteLowConfidence(): void {
+    this.lowConfidenceUntil = this.elapsed + PROXIMITY_CONFIDENCE_HOLD
   }
 
   update(delta: number, load: EnvironmentLoad): void {
@@ -201,7 +206,7 @@ export class Environment {
     this.gnssErrorX = 0
     this.gnssErrorZ = 0
     this.temperatureValue = 24
-    this.lastProximity = 35
+    this.lastProximity = PROXIMITY_MAX_DISTANCE
     this.lowConfidenceUntil = 0
     this.load = { airborne: false, ascending: false, evading: false, battery: 100 }
     this.events = []
