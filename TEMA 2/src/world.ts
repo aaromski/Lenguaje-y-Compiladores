@@ -2,6 +2,14 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { Quantity, RuntimeValue } from './dsl'
 import { createRng, type Rng } from './rng'
+import {
+  Environment,
+  GNSS_INVALID,
+  WIND_DRIFT_FACTOR,
+  WIND_TAKEOFF_LIMIT,
+  type EnvironmentLoad,
+  type WindState,
+} from './environment'
 
 export type FaultName = 'intruder' | 'battery' | 'proximity'
 export const BATTERY_CRITICAL_PERCENT = 10
@@ -22,6 +30,12 @@ export type FlightSnapshot = {
   temperature: number
   obstacleDistance: number
   sensorValid: boolean
+  proximityConfidence: number
+  gnssX: number
+  gnssY: number
+  gnssQuality: number
+  windSpeed: number
+  windState: WindState
   motorsArmed: boolean
   airborne: boolean
   mode: string
@@ -213,6 +227,7 @@ export class FlightWorld {
   private deliveryMission = false
   private lastValidDistance = 35
   private readonly rng: Rng = createRng(1)
+  private readonly environment = new Environment(this.rng)
   private seed = 1
   private simClock = 0
   private obstacleCloseReads = 0
@@ -960,6 +975,11 @@ export class FlightWorld {
     if (!this.paused && this.target) this.advanceFlight(simulationDelta)
     if (!this.paused) this.updateTrafficVehicles(simulationDelta)
     if (!this.paused && simulationDelta > 0) {
+      this.environment.update(simulationDelta, this.environmentLoad())
+      for (const message of this.environment.drainEvents()) {
+        window.dispatchEvent(new CustomEvent('aerol-log', { detail: message }))
+      }
+      this.applyWindDrift(simulationDelta)
       this.updateSensing(simulationDelta)
       this.checkLastResort()
     }
@@ -1006,11 +1026,11 @@ export class FlightWorld {
     }
     const previous = this.drone.position.clone()
     const distance = this.drone.position.distanceTo(this.target)
-    const flightSpeed = this.avoidingIntruder
+    const flightSpeed = (this.avoidingIntruder
       ? EVASION_SPEED
       : this.resumeTarget
         ? EVASION_APPROACH_SPEED
-        : (this.motorsArmed ? 6.4 : 4.2)
+        : (this.motorsArmed ? 6.4 : 4.2)) * this.environment.powerFactor()
     const step = Math.min(distance, Math.max(0.04, delta * flightSpeed))
     this.drone.position.lerp(this.target, distance > 0 ? step / distance : 1)
     const direction = this.target.clone().sub(previous).normalize()
@@ -1023,10 +1043,8 @@ export class FlightWorld {
     this.speed = delta > 0 ? travelled / delta : 0
     if (travelled > 0 && this.airborne) {
       const energyFactor = this.avoidingIntruder ? EVASION_BATTERY_FACTOR : 1
-      this.battery = Math.max(0, this.battery - travelled * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance * energyFactor)
+      this.battery = Math.max(0, this.battery - travelled * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance * energyFactor * this.environment.batteryFactor(this.battery))
     }
-    this.cellVoltage = 3.3 + this.battery * 0.009
-    this.temperature = Math.min(54, 24 + (100 - this.battery) * 0.18 + (this.motorsArmed ? 1.5 : 0))
     this.lastFramePosition.copy(this.drone.position)
     if (distance <= step + 0.015) {
       this.drone.position.copy(this.target)
@@ -1058,6 +1076,7 @@ export class FlightWorld {
   }
 
   private snapshot(): FlightSnapshot {
+    const reported = this.environment.reportedPosition(this.drone.position.x, this.drone.position.z)
     return {
       x: this.drone.position.x,
       y: this.drone.position.z,
@@ -1071,6 +1090,12 @@ export class FlightWorld {
       temperature: this.temperature,
       obstacleDistance: this.readObstacleDistance(),
       sensorValid: this.sensoresValidos(),
+      proximityConfidence: this.environment.proximityConfidence,
+      gnssX: reported.x,
+      gnssY: reported.y,
+      gnssQuality: this.environment.gnssQuality,
+      windSpeed: this.environment.windSpeed,
+      windState: this.environment.windState,
       motorsArmed: this.motorsArmed,
       airborne: this.airborne,
       mode: this.currentMode,
@@ -1128,20 +1153,44 @@ export class FlightWorld {
       : 35
   }
 
-  private sensoresValidos(): boolean {
+  private proximitySensorValid(): boolean {
     return !this.faults.has('proximity')
   }
 
+  private sensoresValidos(): boolean {
+    return this.proximitySensorValid() && this.environment.gnssQuality >= GNSS_INVALID
+  }
+
   private readObstacleDistance(): number {
-    if (!this.sensoresValidos()) return this.lastValidDistance
-    const distance = this.actualObstacleDistance()
+    if (!this.proximitySensorValid()) return this.lastValidDistance
+    const distance = this.environment.readProximity(this.actualObstacleDistance())
     this.lastValidDistance = distance
     return distance
   }
 
+  private environmentLoad(): EnvironmentLoad {
+    return {
+      airborne: this.airborne,
+      ascending: this.currentMode === 'ASCENSO'
+        || this.currentMode.includes('DESPEGUE')
+        || this.currentMode === 'NUEVO CICLO DE ENTREGA',
+      evading: this.avoidingIntruder,
+      battery: this.battery,
+    }
+  }
+
+  private applyWindDrift(delta: number): void {
+    if (!this.airborne || !this.motorsArmed) return
+    const wind = this.environment.windVector()
+    this.drone.position.x = THREE.MathUtils.clamp(this.drone.position.x + wind.x * WIND_DRIFT_FACTOR * delta, -5, 125)
+    this.drone.position.z = THREE.MathUtils.clamp(this.drone.position.z + wind.z * WIND_DRIFT_FACTOR * delta, -35, 42)
+  }
+
   private updateSensing(delta: number): void {
     this.simClock += delta
-    if (this.airborne) this.battery = Math.max(0, this.battery - HOVER_DRAIN_PERCENT_PER_SECOND * delta)
+    if (this.airborne) this.battery = Math.max(0, this.battery - HOVER_DRAIN_PERCENT_PER_SECOND * delta * this.environment.batteryFactor(this.battery))
+    this.temperature = this.environment.temperature
+    this.cellVoltage = this.environment.cellVoltage(this.battery)
     const close = this.actualObstacleDistance() < OBSTACLE_SAFETY_DISTANCE
     this.obstacleCloseReads = close ? this.obstacleCloseReads + 1 : 0
     const adverse = this.battery < BATTERY_CRITICAL_PERCENT || !this.sensoresValidos() || close
@@ -1331,11 +1380,13 @@ export class FlightWorld {
     switch (name) {
       case 'armar_motores':
         if (state.battery < 5) throw new Error('Bateria insuficiente para armar motores')
+        if (this.environment.windSpeed > WIND_TAKEOFF_LIMIT) throw new Error(`Viento fuera de limite: ${this.environment.windSpeed.toFixed(1)} m/s (maximo ${WIND_TAKEOFF_LIMIT} m/s)`)
         this.motorsArmed = true
         this.currentMode = 'ARMADO'
         return
       case 'despegar': {
         if (!this.motorsArmed) throw new Error('No se puede despegar con motores desarmados')
+        if (this.environment.windSpeed > WIND_TAKEOFF_LIMIT) throw new Error(`Viento fuera de limite: ${this.environment.windSpeed.toFixed(1)} m/s (maximo ${WIND_TAKEOFF_LIMIT} m/s)`)
         const altitude = args[0] as Quantity
         if (altitude.unit !== 'm') throw new Error('La altitud de despegue requiere metros')
         if (altitude.value > MAX_OPERATIONAL_ALTITUDE) throw new Error(`El despegue supera el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
@@ -1707,6 +1758,7 @@ export class FlightWorld {
     this.cancelCurrentMove()
     this.rng.reseed(this.seed)
     selectRandomRoutePlan(this.rng.next)
+    this.environment.reset()
     this.routeWorld = route.map(worldPosition)
     this.checkpointWorld = checkpoints.map(worldPosition)
     this.emergencyWorld = worldPosition(emergencyZone)

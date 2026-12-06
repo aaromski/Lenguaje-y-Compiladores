@@ -290,7 +290,7 @@ function updateFlight(snapshot: FlightSnapshot): void {
   byId('temperature-value').textContent = `${snapshot.temperature.toFixed(0)} C`
   byId('proximity-value').textContent = snapshot.sensorValid ? `${snapshot.obstacleDistance.toFixed(1)} m` : 'NO VALIDA'
   byId('attitude-value').textContent = `${snapshot.yaw.toFixed(0)} / ${snapshot.pitch.toFixed(0)} / ${snapshot.roll.toFixed(0)} deg`
-  byId('gnss-value').textContent = `${snapshot.x.toFixed(1)}, ${snapshot.y.toFixed(1)} m`
+  byId('gnss-value').textContent = `${snapshot.gnssX.toFixed(1)}, ${snapshot.gnssY.toFixed(1)} m`
   byId('payload-value').textContent = snapshot.payloadReleased ? 'ENTREGADA' : currentScenario === 'b' ? 'SUJETA' : 'SIN CARGA'
   byId('sensor-status').textContent = snapshot.sensorValid ? 'SENSORES OK' : 'PROXIMIDAD DEGRADADA'
   byId('sensor-status').classList.toggle('is-warning', !snapshot.sensorValid)
@@ -302,7 +302,9 @@ function updateFlight(snapshot: FlightSnapshot): void {
   badge.classList.toggle('is-warning', snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid)
   const alert = byId<HTMLDivElement>('stage-alert')
   alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
-  alert.textContent = !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
+  alert.textContent = snapshot.gnssQuality < 15
+    ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
+    : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
 }
 
 const world = new FlightWorld(byId<HTMLDivElement>('viewport'), updateFlight)
