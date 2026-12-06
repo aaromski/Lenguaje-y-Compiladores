@@ -309,7 +309,14 @@ t=45s gnss_degradado duracion=10s</textarea>
 
       <details class="panel log-panel" open>
         <summary><span class="summary-index">04</span><span>Bitacora</span><span class="summary-meta" id="log-count">0 EVENTOS</span></summary>
-        <div class="panel-content log-content" id="event-log" aria-live="polite"></div>
+        <div class="panel-content log-content">
+          <details class="report-fold" id="report-fold" hidden>
+            <summary>Reporte final<span id="report-summary"></span></summary>
+            <div class="report-grid" id="report-fields"></div>
+            <div class="report-actions"><button id="export-report" type="button" class="text-action">Exportar reporte (JSON)</button></div>
+          </details>
+          <div class="log-entries" id="event-log" aria-live="polite"></div>
+        </div>
       </details>
 
       <div class="inspector-footer"><span class="safety-marker"></span><span>SIMULACION VIRTUAL · SIN CONTROL DE HARDWARE</span></div>
@@ -324,6 +331,9 @@ const runButton = byId<HTMLButtonElement>('run-button')
 const pauseButton = byId<HTMLButtonElement>('pause-button')
 const resetButton = byId<HTMLButtonElement>('reset-button')
 const eventLog = byId<HTMLDivElement>('event-log')
+const reportFold = byId<HTMLDetailsElement>('report-fold')
+const reportFields = byId<HTMLDivElement>('report-fields')
+const reportSummary = byId<HTMLSpanElement>('report-summary')
 const faultBoxes = [...document.querySelectorAll<HTMLInputElement>('[data-fault]')]
 const faultSeedInput = byId<HTMLInputElement>('fault-seed')
 const faultMeanInput = byId<HTMLInputElement>('fault-mean-interval')
@@ -417,6 +427,92 @@ window.addEventListener('aerol-log', (event) => {
   addLog(message, /critica|bloque|degradad|invalida|alternativo|fallo|evasion insuficiente/i.test(message) ? 'warning' : 'normal')
 })
 
+let lastReport: Record<string, unknown> | null = null
+
+function reportCell(label: string, value: string): HTMLDivElement {
+  const cell = document.createElement('div')
+  cell.className = 'report-field'
+  const name = document.createElement('span')
+  name.textContent = label
+  const strong = document.createElement('strong')
+  strong.textContent = value
+  cell.append(name, strong)
+  return cell
+}
+
+function hideReport(): void {
+  reportFold.hidden = true
+  reportFold.open = false
+  lastReport = null
+}
+
+function showReport(): void {
+  const metrics = world.missionMetrics()
+  const faults = metrics.faults.map((fault) => ({
+    falla: fault.name,
+    origen: fault.origin,
+    inicio_s: Number(fault.startedAt.toFixed(1)),
+    duracion_s: fault.duration,
+    estado: fault.state,
+  }))
+  const alerts = metrics.alerts.map((alert) => ({
+    nivel: alert.level,
+    mensaje: alert.message,
+    planteada_s: Number(alert.raisedAt.toFixed(1)),
+    resuelta_s: alert.resolvedAt === null ? null : Number(alert.resolvedAt.toFixed(1)),
+    resultado: alert.outcome,
+  }))
+  const report = {
+    simulacion: 'AEROL-Sintaxis',
+    escenario: currentScenario.toUpperCase(),
+    fecha: new Date().toISOString(),
+    ruta: metrics.routeName,
+    semilla: metrics.seed,
+    tiempo_simulado_s: Number(metrics.simTime.toFixed(1)),
+    distancia_m: Number(metrics.distance.toFixed(1)),
+    bateria_final_pct: Number(metrics.batteryFinal.toFixed(1)),
+    energia_consumida_pct: Number(metrics.energyUsedPercent.toFixed(1)),
+    evasiones_intentadas: metrics.evasionAttempts,
+    evasiones_exitosas: metrics.evasionsSucceeded,
+    fallas: faults,
+    alertas_confirmadas: metrics.alertsConfirmed,
+    alertas_vencidas: metrics.alertsExpired,
+    alertas: alerts,
+    violaciones_envelope: metrics.envelopeViolations,
+    estado_final: {
+      modo: metrics.finalMode,
+      en_vuelo: metrics.airborne,
+      motores_armados: metrics.motorsArmed,
+    },
+    autonomia: metrics.autonomyLevel,
+    baliza_activa: metrics.beaconActive,
+    capturas_termicas: metrics.thermalCaptures,
+  }
+  lastReport = report
+  reportFields.replaceChildren(
+    reportCell('TIEMPO', `${report.tiempo_simulado_s.toFixed(0)} s`),
+    reportCell('DISTANCIA', `${report.distancia_m.toFixed(0)} m`),
+    reportCell('ENERGIA', `${report.energia_consumida_pct.toFixed(0)}% · queda ${report.bateria_final_pct.toFixed(0)}%`),
+    reportCell('EVASIONES', `${report.evasiones_intentadas} intentos · ${report.evasiones_exitosas} exitosas`),
+    reportCell('ALERTAS', `${report.alertas_confirmadas} confirmadas · ${report.alertas_vencidas} vencidas`),
+    reportCell('ENVELOPE', `${report.violaciones_envelope} rechazos`),
+    reportCell('AUTONOMIA', report.autonomia),
+    reportCell('ACTUADORES', `${report.baliza_activa ? 'baliza ON' : 'baliza OFF'} · ${report.capturas_termicas} termica(s)`),
+    reportCell('ESTADO FINAL', `${report.estado_final.modo} · ${report.estado_final.en_vuelo ? 'en vuelo' : 'en suelo'} · ${report.estado_final.motores_armados ? 'armado' : 'desarmado'}`),
+  )
+  if (faults.length > 0) {
+    const row = document.createElement('div')
+    row.className = 'report-faults'
+    row.textContent = faults
+      .map((fault) => `${fault.falla} · ${fault.origen} · ${fault.duracion_s === null ? 'sin duracion' : `${fault.duracion_s.toFixed(0)} s`} · ${fault.estado}`)
+      .join('\n')
+    reportFields.append(row)
+  }
+  reportSummary.textContent = `${report.tiempo_simulado_s.toFixed(0)} s · SEMILLA ${report.semilla}`
+  reportFold.hidden = false
+  reportFold.open = false
+}
+
 function scriptFor(scenario: 'a' | 'b'): string {
   return scenario === 'a' ? scenarioA : scenarioB
 }
@@ -456,6 +552,7 @@ async function runMission(): Promise<void> {
   const seed = Math.max(0, Math.floor(Number(faultSeedInput.value) || 1))
   const meanInterval = Math.max(5, Number(faultMeanInput.value) || 25)
   guionErrors.replaceChildren()
+  hideReport()
   world.setSeed(seed)
   world.reset()
   if (faultMode === 'aleatorio') {
@@ -516,7 +613,10 @@ async function runMission(): Promise<void> {
       else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
     }
   } finally {
-    if (token === runToken) setRunState('idle')
+    if (token === runToken) {
+      showReport()
+      setRunState('idle')
+    }
   }
 }
 
@@ -552,9 +652,24 @@ async function resetMission(): Promise<void> {
   world.reset()
   setRunState('idle')
   eventLog.replaceChildren()
+  hideReport()
   addLog('Estado restablecido', 'system')
   guionErrors.replaceChildren()
 }
+
+byId<HTMLButtonElement>('export-report').addEventListener('click', () => {
+  if (!lastReport) return
+  const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `reporte-aerol-semilla-${String(lastReport.semilla ?? 'x')}.json`
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  addLog('Reporte final exportado en JSON', 'system')
+})
 document.querySelectorAll<HTMLButtonElement>('[data-scenario]').forEach((button) => {
   button.addEventListener('click', () => setScenario(button.dataset.scenario as 'a' | 'b'))
 })

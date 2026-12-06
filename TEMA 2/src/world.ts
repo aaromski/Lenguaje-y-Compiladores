@@ -79,6 +79,27 @@ export type AlertRecord = {
   outcome: AlertOutcome | null
 }
 export const DEFAULT_AUTONOMY: AutonomyLevel = 'SUPERVISADO'
+export type MissionMetrics = {
+  simTime: number
+  distance: number
+  batteryFinal: number
+  energyUsedPercent: number
+  evasionAttempts: number
+  evasionsSucceeded: number
+  alerts: AlertRecord[]
+  alertsConfirmed: number
+  alertsExpired: number
+  faults: FaultRecord[]
+  envelopeViolations: number
+  finalMode: string
+  airborne: boolean
+  motorsArmed: boolean
+  seed: number
+  routeName: string
+  autonomyLevel: AutonomyLevel
+  beaconActive: boolean
+  thermalCaptures: number
+}
 export const BATTERY_CRITICAL_PERCENT = 10
 export const OBSTACLE_DETECTION_DISTANCE = 6.5
 export const OBSTACLE_SAFETY_DISTANCE = 3.5
@@ -366,6 +387,10 @@ export class FlightWorld {
   private batteryAlerted = false
   private beaconActive = false
   private thermalCaptures = 0
+  private flightDistance = 0
+  private evasionAttemptsTotal = 0
+  private evasionSuccessTotal = 0
+  private envelopeViolations = 0
   private readonly beaconLight: THREE.Mesh
   private readonly beaconMaterial: THREE.MeshStandardMaterial
   private follow = false
@@ -1293,6 +1318,7 @@ export class FlightWorld {
     }
     const travelled = previous.distanceTo(this.drone.position)
     this.speed = delta > 0 ? travelled / delta : 0
+    if (travelled > 0) this.flightDistance += travelled
     if (travelled > 0 && this.airborne) {
       const energyFactor = this.avoidingIntruder ? EVASION_BATTERY_FACTOR : 1
       this.battery = Math.max(0, this.battery - travelled * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance * energyFactor * this.environment.batteryFactor(this.battery))
@@ -1582,9 +1608,12 @@ export class FlightWorld {
 
   private applyWindDrift(delta: number): void {
     if (!this.airborne || !this.motorsArmed) return
+    const startX = this.drone.position.x
+    const startZ = this.drone.position.z
     const wind = this.environment.windVector()
     this.drone.position.x = THREE.MathUtils.clamp(this.drone.position.x + wind.x * WIND_DRIFT_FACTOR * delta, -5, 125)
     this.drone.position.z = THREE.MathUtils.clamp(this.drone.position.z + wind.z * WIND_DRIFT_FACTOR * delta, -35, 42)
+    this.flightDistance += Math.hypot(this.drone.position.x - startX, this.drone.position.z - startZ)
   }
 
   private updateSensing(delta: number): void {
@@ -1771,10 +1800,12 @@ export class FlightWorld {
 
   private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
     if (point.z > MAX_OPERATIONAL_ALTITUDE) {
+      this.envelopeViolations += 1
       this.logAction('orden rechazada', `techo operativo ${MAX_OPERATIONAL_ALTITUDE} m`)
       throw new Error(`Objetivo sobre el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
     }
     if (this.operatorControl && this.battery < BATTERY_CRITICAL_PERCENT) {
+      this.envelopeViolations += 1
       this.logAction('orden rechazada', `bateria ${this.battery.toFixed(0)}% bajo el minimo ${BATTERY_CRITICAL_PERCENT}%`)
       throw new Error(`Envelope: bateria ${this.battery.toFixed(0)}% por debajo del minimo operativo de ${BATTERY_CRITICAL_PERCENT}%`)
     }
@@ -1854,7 +1885,11 @@ export class FlightWorld {
         if (this.environment.windSpeed > WIND_TAKEOFF_LIMIT) throw new Error(`Viento fuera de limite: ${this.environment.windSpeed.toFixed(1)} m/s (maximo ${WIND_TAKEOFF_LIMIT} m/s)`)
         const altitude = args[0] as Quantity
         if (altitude.unit !== 'm') throw new Error('La altitud de despegue requiere metros')
-        if (altitude.value > MAX_OPERATIONAL_ALTITUDE) throw new Error(`El despegue supera el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
+        if (altitude.value > MAX_OPERATIONAL_ALTITUDE) {
+          this.envelopeViolations += 1
+          this.logAction('orden rechazada', `despegue sobre el techo operativo ${MAX_OPERATIONAL_ALTITUDE} m`)
+          throw new Error(`El despegue supera el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
+        }
         await this.goTo({ x: state.x, y: state.y, z: altitude.value }, 'ASCENSO')
         return
       }
@@ -1898,6 +1933,7 @@ export class FlightWorld {
           return
         }
         this.evasionSucceeded = false
+        this.evasionAttemptsTotal += 1
         const routeTarget = this.resumeTarget
         const direction = routeTarget.clone().sub(this.drone.position).setY(0).normalize()
         if (direction.lengthSq() === 0) direction.set(1, 0, 0)
@@ -1967,6 +2003,7 @@ export class FlightWorld {
           }
           this.currentMode = 'EVASION COMPLETADA'
           this.evasionSucceeded = true
+          this.evasionSuccessTotal += 1
           this.evasionAttempts = 0
           window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Evasion completada; ruta libre y velocidad normal recuperada' }))
         }
@@ -2517,6 +2554,31 @@ export class FlightWorld {
     return this.alertRecords.map((record) => ({ ...record }))
   }
 
+  missionMetrics(): MissionMetrics {
+    const alerts = this.alertHistory()
+    return {
+      simTime: this.simClock,
+      distance: this.flightDistance,
+      batteryFinal: this.battery,
+      energyUsedPercent: Math.max(0, 100 - this.battery),
+      evasionAttempts: this.evasionAttemptsTotal,
+      evasionsSucceeded: this.evasionSuccessTotal,
+      alerts,
+      alertsConfirmed: alerts.filter((alert) => alert.outcome === 'CONFIRMADA').length,
+      alertsExpired: alerts.filter((alert) => alert.outcome === 'VENCIDA').length,
+      faults: this.faultRecords(),
+      envelopeViolations: this.envelopeViolations,
+      finalMode: this.currentMode,
+      airborne: this.airborne,
+      motorsArmed: this.motorsArmed,
+      seed: this.seed,
+      routeName: activeRouteName,
+      autonomyLevel: this.autonomyLevel,
+      beaconActive: this.beaconActive,
+      thermalCaptures: this.thermalCaptures,
+    }
+  }
+
   isOperatorControl(): boolean {
     return this.operatorControl
   }
@@ -2678,6 +2740,10 @@ export class FlightWorld {
     this.beaconActive = false
     this.beaconLight.visible = false
     this.thermalCaptures = 0
+    this.flightDistance = 0
+    this.evasionAttemptsTotal = 0
+    this.evasionSuccessTotal = 0
+    this.envelopeViolations = 0
     this.trafficClock = 0
     this.trafficCars.forEach((car, index) => {
       car.direction = index < 4 ? 1 : -1
