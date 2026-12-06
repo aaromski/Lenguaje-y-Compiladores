@@ -48,7 +48,11 @@ const primitiveArities = new Map<string, number>([
   ['avanzar_al_siguiente_punto', 0], ['ruta_completada', 0],
   ['ir_a_punto_espera_seguro', 0], ['ir_a_zona_segura', 0], ['ascenso_compensatorio', 0],
   ['mantener_posicion_segura', 0], ['nivel_autonomia', 0], ['solicitar_confirmacion', 2],
-  ['esperar', 1],
+  ['esperar', 1], ['leer_voltaje', 0], ['leer_temperatura', 0], ['leer_yaw', 0],
+  ['leer_pitch', 0], ['leer_roll', 0], ['leer_velocidad', 0], ['calidad_gnss', 0],
+  ['viento_velocidad', 0], ['viento_direccion', 0], ['confianza_sensor', 0],
+  ['tipo_obstaculo', 0], ['riesgo_obstaculo', 0], ['motores_armados', 0], ['en_suelo', 0],
+  ['activar_baliza', 0], ['capturar_termico', 0],
 ])
 const reservedNames = new Set([...keywords, ...primitiveArities.keys()])
 

@@ -102,6 +102,7 @@ export type FlightSnapshot = {
   gnssY: number
   gnssQuality: number
   windSpeed: number
+  windDirection: number
   windState: WindState
   motorsArmed: boolean
   airborne: boolean
@@ -117,6 +118,10 @@ export type FlightSnapshot = {
   autonomyLevel: AutonomyLevel
   operatorControl: boolean
   pendingConfirmation: string | null
+  obstacleType: string
+  obstacleRisk: number
+  beaconActive: boolean
+  thermalCaptures: number
 }
 
 type Point = { x: number; y: number; z: number }
@@ -130,6 +135,8 @@ const ROUTE_BLOCKED_READS = 3
 const ADVERSE_PERSISTENCE_SECONDS = 3
 const HOVER_DRAIN_PERCENT_PER_SECOND = 0.03
 const PROXIMITY_READ_INTERVAL = 0.12
+const THERMAL_STABLE_SPEED = 0.6
+const THERMAL_STABLE_TILT = 8
 const MOBILE_DRONE_MIN_ALTITUDE = 6
 const MOBILE_DRONE_MAX_ALTITUDE = 12
 const MOBILE_DRONE_MIN_SPEED = 2
@@ -357,6 +364,10 @@ export class FlightWorld {
   private sleepers: { wakeAt: number; resolve: () => void }[] = []
   private alertRecords: AlertRecord[] = []
   private batteryAlerted = false
+  private beaconActive = false
+  private thermalCaptures = 0
+  private readonly beaconLight: THREE.Mesh
+  private readonly beaconMaterial: THREE.MeshStandardMaterial
   private follow = false
   private followMode: 'smooth' | 'close' = 'smooth'
   private lastFollowPosition: THREE.Vector3 | null = null
@@ -407,6 +418,11 @@ export class FlightWorld {
     this.createTraffic()
     this.drone = this.createDrone('#e2a04b')
     this.drone.position.copy(worldPosition(baseLandingPoint))
+    this.beaconMaterial = new THREE.MeshStandardMaterial({ color: '#e85f56', emissive: '#e85f56', emissiveIntensity: 2 })
+    this.beaconLight = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), this.beaconMaterial)
+    this.beaconLight.position.set(0, 0.36, 0)
+    this.beaconLight.visible = false
+    this.drone.add(this.beaconLight)
     this.intruder = this.createDrone('#e85f56', 0.78)
     this.intruder.visible = false
     this.mobileDroneVisual = this.createOctocopter('#e05a4f')
@@ -1217,6 +1233,11 @@ export class FlightWorld {
     }
     if (!this.paused) this.propellerAngle += delta * (this.motorsArmed ? 38 : 5)
     for (const [index, rotor] of this.rotors.entries()) rotor.rotation.y = this.propellerAngle * (index % 2 ? 1 : -1)
+    if (!this.paused && !this.target) {
+      this.drone.rotation.x = THREE.MathUtils.damp(this.drone.rotation.x, 0, 4, delta)
+      this.drone.rotation.z = THREE.MathUtils.damp(this.drone.rotation.z, 0, 4, delta)
+    }
+    if (this.beaconActive) this.beaconMaterial.emissiveIntensity = 1.2 + Math.sin(now / 140) * 0.9
     this.updateCamera()
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
@@ -1326,6 +1347,7 @@ export class FlightWorld {
       gnssY: reported.y,
       gnssQuality: this.environment.gnssQuality,
       windSpeed: this.environment.windSpeed,
+      windDirection: this.environment.windDirection,
       windState: this.environment.windState,
       motorsArmed: this.motorsArmed,
       airborne: this.airborne,
@@ -1341,6 +1363,10 @@ export class FlightWorld {
       autonomyLevel: this.autonomyLevel,
       operatorControl: this.operatorControl,
       pendingConfirmation: this.pendingConfirmation?.message ?? null,
+      obstacleType: this.obstacleType(),
+      obstacleRisk: this.obstacleRiskPercent(),
+      beaconActive: this.beaconActive,
+      thermalCaptures: this.thermalCaptures,
     }
   }
 
@@ -1727,6 +1753,22 @@ export class FlightWorld {
     window.dispatchEvent(new CustomEvent('aerol-log', { detail: `ACCION: ${action} | CAUSA: ${cause}` }))
   }
 
+  private obstacleType(): string {
+    const obstacle = this.nearestObstacle()
+    if (!obstacle) return 'ninguno'
+    if (this.obstacleDistanceFrom(this.drone.position, obstacle) > OBSTACLE_DETECTION_DISTANCE) return 'ninguno'
+    return this.proximitySensorValid() ? obstacle.tipo : 'desconocido'
+  }
+
+  private obstacleRiskPercent(): number {
+    const obstacle = this.nearestObstacle()
+    if (!obstacle) return 0
+    const distance = this.obstacleDistanceFrom(this.drone.position, obstacle)
+    if (distance >= OBSTACLE_DETECTION_DISTANCE) return 0
+    const span = OBSTACLE_DETECTION_DISTANCE - OBSTACLE_SAFETY_DISTANCE
+    return Math.round(THREE.MathUtils.clamp((OBSTACLE_DETECTION_DISTANCE - distance) / span * 100, 0, 100))
+  }
+
   private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
     if (point.z > MAX_OPERATIONAL_ALTITUDE) {
       this.logAction('orden rechazada', `techo operativo ${MAX_OPERATIONAL_ALTITUDE} m`)
@@ -1960,6 +2002,54 @@ export class FlightWorld {
         return quantity(this.drone.position.y, 'm')
       case 'leer_bateria':
         return quantity(this.battery, '%')
+      case 'leer_voltaje':
+        return quantity(this.cellVoltage, 'V')
+      case 'leer_temperatura':
+        return quantity(this.temperature, 'C')
+      case 'leer_yaw':
+        return quantity(THREE.MathUtils.radToDeg(this.drone.rotation.y), 'deg')
+      case 'leer_pitch':
+        return quantity(THREE.MathUtils.radToDeg(this.drone.rotation.x), 'deg')
+      case 'leer_roll':
+        return quantity(THREE.MathUtils.radToDeg(this.drone.rotation.z), 'deg')
+      case 'leer_velocidad':
+        return quantity(this.speed, 'm_s')
+      case 'calidad_gnss':
+        return quantity(this.environment.gnssQuality, '%')
+      case 'viento_velocidad':
+        return quantity(this.environment.windSpeed, 'm_s')
+      case 'viento_direccion':
+        return quantity(this.environment.windDirection, 'deg')
+      case 'confianza_sensor':
+        return quantity(this.proximitySensorValid() ? this.environment.proximityConfidence : 0, '%')
+      case 'tipo_obstaculo':
+        return this.obstacleType()
+      case 'riesgo_obstaculo':
+        return quantity(this.obstacleRiskPercent(), '%')
+      case 'motores_armados':
+        return this.motorsArmed
+      case 'en_suelo':
+        return !this.airborne
+      case 'activar_baliza':
+        if (!this.beaconActive) {
+          this.beaconActive = true
+          this.beaconLight.visible = true
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACTUADOR: baliza de emergencia activada' }))
+        }
+        return
+      case 'capturar_termico': {
+        const pitch = Math.abs(THREE.MathUtils.radToDeg(this.drone.rotation.x))
+        const roll = Math.abs(THREE.MathUtils.radToDeg(this.drone.rotation.z))
+        if (!this.airborne || !this.motorsArmed || this.speed > THERMAL_STABLE_SPEED
+          || pitch > THERMAL_STABLE_TILT || roll > THERMAL_STABLE_TILT) {
+          throw new Error('Captura termica requiere vuelo estable (hover con actitud nivelada)')
+        }
+        this.thermalCaptures += 1
+        window.dispatchEvent(new CustomEvent('aerol-log', {
+          detail: `[TERMICO] captura ${this.thermalCaptures} guardada · altitud ${this.drone.position.y.toFixed(1)} m`,
+        }))
+        return
+      }
       case 'distancia_obstaculo':
         return quantity(this.readObstacleDistance(), 'm')
       case 'liberar_carga': {
@@ -2585,6 +2675,9 @@ export class FlightWorld {
     this.modeBeforeControl = 'EN ESPERA'
     this.alertRecords = []
     this.batteryAlerted = false
+    this.beaconActive = false
+    this.beaconLight.visible = false
+    this.thermalCaptures = 0
     this.trafficClock = 0
     this.trafficCars.forEach((car, index) => {
       car.direction = index < 4 ? 1 : -1

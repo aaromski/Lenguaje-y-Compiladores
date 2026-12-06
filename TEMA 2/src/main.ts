@@ -236,6 +236,17 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
             <div class="telemetry-cell"><span>Carga util</span><strong id="payload-value">SIN CARGA</strong></div>
           </div>
           <div class="subsystem-line"><span class="subsystem-led"></span>BLDC / IMU / GNSS / LIDAR / CARGA UTIL</div>
+          <details class="telemetry-fold">
+            <summary>Entorno y actuadores<span id="env-summary">VIENTO 0.0 m/s</span></summary>
+            <div class="telemetry-fold-body">
+              <div class="telemetry-cell"><span>Viento</span><strong id="wind-value">0.0 m/s · 45 deg</strong></div>
+              <div class="telemetry-cell"><span>Calidad GNSS</span><strong id="gnss-quality-value">100%</strong></div>
+              <div class="telemetry-cell"><span>Confianza sensor</span><strong id="confidence-value">100%</strong></div>
+              <div class="telemetry-cell"><span>Obstaculo cercano</span><strong id="obstacle-type-value">ninguno · 0%</strong></div>
+              <div class="telemetry-cell"><span>Enlace</span><strong id="link-value">ACTIVO</strong></div>
+              <div class="telemetry-cell"><span>Baliza / termico</span><strong id="beacon-value">OFF · 0</strong></div>
+            </div>
+          </details>
         </div>
       </details>
 
@@ -355,7 +366,15 @@ function updateFlight(snapshot: FlightSnapshot): void {
   byId('temperature-value').textContent = `${snapshot.temperature.toFixed(0)} C`
   byId('proximity-value').textContent = snapshot.sensorValid ? `${snapshot.obstacleDistance.toFixed(1)} m` : 'NO VALIDA'
   byId('attitude-value').textContent = `${snapshot.yaw.toFixed(0)} / ${snapshot.pitch.toFixed(0)} / ${snapshot.roll.toFixed(0)} deg`
-  byId('gnss-value').textContent = `${snapshot.gnssX.toFixed(1)}, ${snapshot.gnssY.toFixed(1)} m`
+  byId('gnss-value').textContent = `${snapshot.gnssX.toFixed(1)}, ${snapshot.gnssY.toFixed(1)} m · ${snapshot.gnssQuality.toFixed(0)}%`
+  byId('wind-value').textContent = `${snapshot.windSpeed.toFixed(1)} m/s · ${snapshot.windDirection.toFixed(0)} deg`
+  byId('env-summary').textContent = `VIENTO ${snapshot.windSpeed.toFixed(1)} m/s`
+  byId('gnss-quality-value').textContent = `${snapshot.gnssQuality.toFixed(0)}%`
+  byId('confidence-value').textContent = `${(snapshot.sensorValid ? snapshot.proximityConfidence : 0).toFixed(0)}%`
+  byId('obstacle-type-value').textContent = `${snapshot.obstacleType} · ${snapshot.obstacleRisk}%`
+  byId('link-value').textContent = snapshot.linkActive ? 'ACTIVO' : 'PERDIDO'
+  byId('link-value').classList.toggle('is-warning', !snapshot.linkActive)
+  byId('beacon-value').textContent = `${snapshot.beaconActive ? 'ON' : 'OFF'} · ${snapshot.thermalCaptures}`
   byId('payload-value').textContent = snapshot.payloadReleased ? 'ENTREGADA' : currentScenario === 'b' ? 'SUJETA' : 'SIN CARGA'
   byId('sensor-status').textContent = snapshot.sensorValid ? 'SENSORES OK' : 'PROXIMIDAD DEGRADADA'
   byId('sensor-status').classList.toggle('is-warning', !snapshot.sensorValid)

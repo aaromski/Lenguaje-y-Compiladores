@@ -158,6 +158,15 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .telemetry-cell strong { overflow: hidden; color: #374c41; font: 11.5px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .subsystem-line { display: flex; align-items: center; gap: 7px; padding-top: 10px; color: #839188; font: 10px var(--mono); }
 .subsystem-led { width: 6px; height: 6px; border-radius: 50%; background: #6caa86; box-shadow: 0 0 0 3px #edf5ed; }
+.telemetry-fold { border-top: 1px solid #e9eeea; margin-top: 8px; }
+.telemetry-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 34px; list-style: none; cursor: pointer; color: #5c6f64; font: 10px var(--mono); letter-spacing: .02em; text-transform: uppercase; }
+.telemetry-fold > summary::-webkit-details-marker { display: none; }
+.telemetry-fold > summary span { margin-left: auto; color: #87958d; font-size: 10px; text-transform: none; letter-spacing: 0; }
+.telemetry-fold > summary::after { content: '+'; margin-left: 8px; color: #8d9b93; font: 13px var(--mono); }
+.telemetry-fold[open] > summary::after { content: '-'; }
+.telemetry-fold-body { display: grid; grid-template-columns: 1fr 1fr; padding-bottom: 4px; }
+.telemetry-fold-body .telemetry-cell { grid-template-columns: 1fr; }
+.telemetry-cell strong.is-warning { color: #b64e3e; }
 .fault-content { display: grid; gap: 1px; }
 .fault-option { display: grid; grid-template-columns: 14px 1fr 8px; align-items: center; gap: 8px; min-height: 48px; padding: 5px 0; cursor: pointer; border-top: 1px solid #edf1ed; }
 .fault-option:first-child { border-top: 0; }
