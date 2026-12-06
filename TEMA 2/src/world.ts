@@ -28,6 +28,15 @@ import {
 } from './obstacles'
 
 export type FaultName = 'intruder' | 'dron_movil' | 'ave' | 'grua_operando' | 'battery' | 'proximity'
+  | 'gnss_degradado' | 'enlace_perdido' | 'sobrecalentamiento' | 'caida_voltaje' | 'viento_fuerte'
+export type FaultOrigin = 'MANUAL' | 'ALEATORIA' | 'GUION'
+export type FaultRecord = {
+  name: FaultName
+  origin: FaultOrigin
+  startedAt: number
+  duration: number | null
+  state: 'ACTIVA' | 'FINALIZADA'
+}
 const FAULT_LABELS: Record<FaultName, string> = {
   intruder: 'intruso estatico',
   dron_movil: 'dron movil',
@@ -35,7 +44,30 @@ const FAULT_LABELS: Record<FaultName, string> = {
   grua_operando: 'grua en operacion',
   battery: 'bateria critica',
   proximity: 'sensor de proximidad degradado',
+  gnss_degradado: 'GNSS degradado',
+  enlace_perdido: 'enlace perdido',
+  sobrecalentamiento: 'sobrecalentamiento',
+  caida_voltaje: 'caida de voltaje',
+  viento_fuerte: 'viento fuerte',
 }
+const FAULT_NAMES = Object.keys(FAULT_LABELS) as FaultName[]
+export const GNSS_FAULT_QUALITY = 20
+export const GNSS_FAULT_RAMP_SECONDS = 15
+export const LINK_AUTO_CONTINGENCY_SECONDS = 10
+export const OVERHEAT_FAULT_TARGET = 52
+export const OVERHEAT_FAULT_RAMP_SECONDS = 20
+export const VOLTAGE_SAG_PER_CELL = 0.3
+export const WIND_FAULT_SPEED = 9
+export const WIND_FAULT_RAMP_SECONDS = 10
+export const MAX_SIMULTANEOUS_FAULTS = 3
+export const RANDOM_FAULT_FIRST_SECONDS = 8
+export const RANDOM_FAULT_MIN_GAP_SECONDS = 1
+export const RANDOM_FAULT_HORIZON_SECONDS = 600
+const RANDOM_FAULT_MIN_DURATION = 8
+const RANDOM_FAULT_MAX_DURATION = 18
+const RANDOM_FAULT_MAX_ENTRIES = 24
+type ScheduledFault = { at: number; name: FaultName; duration: number | null; origin: FaultOrigin }
+export type GuionError = { line: number; message: string }
 export const BATTERY_CRITICAL_PERCENT = 10
 export const OBSTACLE_DETECTION_DISTANCE = 6.5
 export const OBSTACLE_SAFETY_DISTANCE = 3.5
@@ -67,6 +99,10 @@ export type FlightSnapshot = {
   waypointCount: number
   payloadReleased: boolean
   routeName: string
+  linkActive: boolean
+  activeFaults: FaultName[]
+  seed: number
+  simTime: number
 }
 
 type Point = { x: number; y: number; z: number }
@@ -224,6 +260,14 @@ export class FlightWorld {
   private readonly container: HTMLElement
   private readonly onUpdate: (snapshot: FlightSnapshot) => void
   private readonly faults = new Set<FaultName>()
+  private readonly activeFaultRecords = new Map<FaultName, FaultRecord>()
+  private faultHistory: FaultRecord[] = []
+  private faultCountAlerted = false
+  private scheduledFaults: ScheduledFault[] = []
+  private linkActive = true
+  private linkLostSince: number | null = null
+  private linkHandledByDsl = false
+  private linkContingencyRunning = false
   private routeWorld = route.map(worldPosition)
   private referenceLoopDistance = this.measureLoopDistance(this.routeWorld)
   private checkpointWorld = checkpoints.map(worldPosition)
@@ -1262,6 +1306,10 @@ export class FlightWorld {
       waypointCount: route.length - 1,
       payloadReleased: this.payloadReleased,
       routeName: activeRouteName,
+      linkActive: this.linkActive,
+      activeFaults: [...this.faults],
+      seed: this.seed,
+      simTime: this.simClock,
     }
   }
 
@@ -1484,9 +1532,17 @@ export class FlightWorld {
 
   private updateSensing(delta: number): void {
     this.simClock += delta
+    this.processScheduledFaults()
+    this.expireScheduledFaults()
     if (this.airborne) this.battery = Math.max(0, this.battery - HOVER_DRAIN_PERCENT_PER_SECOND * delta * this.environment.batteryFactor(this.battery))
     this.temperature = this.environment.temperature
     this.cellVoltage = this.environment.cellVoltage(this.battery)
+      - (this.faults.has('caida_voltaje') ? VOLTAGE_SAG_PER_CELL : 0)
+    if (!this.linkActive && this.linkLostSince !== null && !this.linkHandledByDsl
+      && !this.linkContingencyRunning && this.airborne
+      && this.simClock - this.linkLostSince >= LINK_AUTO_CONTINGENCY_SECONDS) {
+      this.runLinkContingency()
+    }
     const close = this.actualObstacleDistance() < OBSTACLE_SAFETY_DISTANCE
     this.obstacleCloseReads = close ? this.obstacleCloseReads + 1 : 0
     const adverse = this.battery < BATTERY_CRITICAL_PERCENT || !this.sensoresValidos() || close
@@ -1829,6 +1885,7 @@ export class FlightWorld {
         return
       }
       case 'aterrizar_seguro':
+        this.noteLinkAction()
         this.currentMode = 'ATERRIZAJE'
         this.target = this.drone.position.clone().setY(0.8)
         await new Promise<void>((resolve) => {
@@ -1840,12 +1897,14 @@ export class FlightWorld {
         return
       case 'activar_retorno_base':
       case 'retornar_base':
+        this.noteLinkAction()
         await this.returnToBase()
         return
       case 'iniciar_nuevo_ciclo':
         await this.startNewCycle()
         return
       case 'desarmar_motores':
+        this.noteLinkAction()
         this.motorsArmed = false
         if (!this.airborne) this.currentMode = 'EN ESPERA'
         return
@@ -1895,6 +1954,7 @@ export class FlightWorld {
       case 'zona_emergencia_y': return quantity(emergencyZone.y, 'm')
       case 'zona_emergencia_z': return quantity(emergencyZone.z, 'm')
       case 'sensores_validos': return this.sensoresValidos()
+      case 'enlace_activo': return this.linkActive
       case 'evasion_completada': return this.evasionSucceeded
       case 'ruta_bloqueada':
         return this.obstacleCloseReads >= ROUTE_BLOCKED_READS || this.currentMode === 'EVASION AGOTADA'
@@ -1918,12 +1978,14 @@ export class FlightWorld {
         return true
       }
       case 'ir_a_punto_espera_seguro':
+        this.noteLinkAction()
         this.selectedCheckpoint = this.nearestReachableCheckpoint()
         if (this.selectedCheckpoint < 0) throw new Error('No hay punto clave alcanzable')
         if (!this.isSafeLandingSite(checkpoints[this.selectedCheckpoint])) throw new Error('El punto de espera no es una zona segura de aterrizaje')
         await this.goTo(checkpoints[this.selectedCheckpoint], 'PUNTO DE ESPERA')
         return
       case 'ir_a_zona_segura':
+        this.noteLinkAction()
         if (!this.isSafeLandingSite(emergencyZone)) throw new Error('La zona de emergencia no es segura para aterrizar')
         if (this.battery < this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))) {
           throw new Error('La zona segura predefinida no es alcanzable con la reserva actual')
@@ -1931,6 +1993,7 @@ export class FlightWorld {
         await this.goTo(emergencyZone, 'ZONA SEGURA')
         return
       case 'mantener_posicion_segura':
+        this.noteLinkAction()
         this.target = null
         this.speed = 0
         this.currentMode = 'RETENCION SEGURA'
@@ -2046,14 +2109,59 @@ export class FlightWorld {
     window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Parada segura completada; motores desarmados' }))
   }
 
-  injectFault(fault: FaultName): void {
+  injectFault(fault: FaultName, origin: FaultOrigin = 'MANUAL', duration: number | null = null): void {
     if (this.faults.has(fault)) {
-      this.faults.delete(fault)
-    } else {
-      this.faults.add(fault)
+      this.deactivateFault(fault)
+      this.onUpdate(this.snapshot())
+      return
     }
-    const active = this.faults.has(fault)
-    if (fault === 'battery' && active) this.battery = BATTERY_CRITICAL_PERCENT - 1
+    this.activateFault(fault, origin, duration)
+    this.onUpdate(this.snapshot())
+  }
+
+  private activateFault(fault: FaultName, origin: FaultOrigin, duration: number | null): void {
+    this.faults.add(fault)
+    this.activeFaultRecords.set(fault, {
+      name: fault,
+      origin,
+      startedAt: this.simClock,
+      duration,
+      state: 'ACTIVA',
+    })
+    this.applyFaultEffect(fault, true)
+    const suffix = duration === null ? '' : ` · duracion ${duration.toFixed(0)} s`
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: `[${origin}] ACTIVA: ${FAULT_LABELS[fault]} · t=${this.simClock.toFixed(1)} s${suffix}`,
+    }))
+    if (this.faults.size > MAX_SIMULTANEOUS_FAULTS && !this.faultCountAlerted) {
+      this.faultCountAlerted = true
+      window.dispatchEvent(new CustomEvent('aerol-log', {
+        detail: `Aviso: ${this.faults.size} fallas activas simultaneas (maximo recomendado ${MAX_SIMULTANEOUS_FAULTS})`,
+      }))
+    }
+  }
+
+  private deactivateFault(fault: FaultName): void {
+    if (!this.faults.has(fault)) return
+    const record = this.activeFaultRecords.get(fault)
+    this.faults.delete(fault)
+    this.applyFaultEffect(fault, false)
+    if (record) {
+      this.faultHistory.push({ ...record, state: 'FINALIZADA' })
+      this.activeFaultRecords.delete(fault)
+    }
+    const prefix = record ? `[${record.origin}] ` : ''
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: `${prefix}FINALIZADA: ${FAULT_LABELS[fault]} · t=${this.simClock.toFixed(1)} s`,
+    }))
+    if (this.faults.size <= MAX_SIMULTANEOUS_FAULTS) this.faultCountAlerted = false
+  }
+
+  private applyFaultEffect(fault: FaultName, active: boolean): void {
+    if (fault === 'battery') {
+      if (active) this.battery = Math.min(this.battery, BATTERY_CRITICAL_PERCENT - 1)
+      return
+    }
     if (fault === 'intruder') {
       this.staticObstacle.activo = active
       this.staticObstacle.visible = active
@@ -2079,13 +2187,157 @@ export class FlightWorld {
       else this.birdObstacle.deactivate()
     } else if (fault === 'grua_operando') {
       this.craneObstacle.setOperating(active)
+    } else if (fault === 'gnss_degradado') {
+      if (active) this.environment.beginGnssRamp(GNSS_FAULT_QUALITY, GNSS_FAULT_RAMP_SECONDS)
+      else this.environment.clearGnssRamp()
+    } else if (fault === 'sobrecalentamiento') {
+      if (active) this.environment.beginTemperatureRamp(OVERHEAT_FAULT_TARGET, OVERHEAT_FAULT_RAMP_SECONDS)
+      else this.environment.clearTemperatureRamp()
+    } else if (fault === 'viento_fuerte') {
+      if (active) this.environment.beginWindRamp(WIND_FAULT_SPEED, WIND_FAULT_RAMP_SECONDS)
+      else this.environment.clearWindRamp()
+    } else if (fault === 'enlace_perdido') {
+      if (active) {
+        this.linkActive = false
+        this.linkLostSince = this.simClock
+        this.linkHandledByDsl = false
+        this.linkContingencyRunning = false
+        window.dispatchEvent(new CustomEvent('aerol-log', {
+          detail: `Enlace perdido; contingencia automatica en ${LINK_AUTO_CONTINGENCY_SECONDS} s si el programa no actua`,
+        }))
+      } else {
+        this.linkActive = true
+        this.linkLostSince = null
+        this.linkHandledByDsl = false
+        window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Enlace restablecido' }))
+      }
     }
     this.proximityReadAt = -1
     this.syncObstacleVisuals()
+  }
+
+  private expireScheduledFaults(): void {
+    for (const record of this.activeFaultRecords.values()) {
+      if (record.duration !== null && this.simClock - record.startedAt >= record.duration) {
+        this.deactivateFault(record.name)
+      }
+    }
+  }
+
+  clearScheduledFaults(): void {
+    this.scheduledFaults = []
+  }
+
+  startRandomFaultSchedule(seed: number, meanIntervalSeconds: number): void {
+    this.scheduledFaults = []
+    const mean = Math.max(1, meanIntervalSeconds)
+    const scheduler = createRng((seed ^ 0x9e3779b9) >>> 0)
+    const activeUntil = new Map<FaultName, number>()
+    let time = RANDOM_FAULT_FIRST_SECONDS
+    while (this.scheduledFaults.length < RANDOM_FAULT_MAX_ENTRIES && time < RANDOM_FAULT_HORIZON_SECONDS) {
+      const wait = -Math.log(Math.max(Number.EPSILON, 1 - scheduler.next())) * mean
+      time += Math.max(RANDOM_FAULT_MIN_GAP_SECONDS, wait)
+      if (time >= RANDOM_FAULT_HORIZON_SECONDS) break
+      let name = FAULT_NAMES[scheduler.int(0, FAULT_NAMES.length - 1)]
+      for (let attempt = 0; attempt < 8 && (activeUntil.get(name) ?? Number.NEGATIVE_INFINITY) > time; attempt += 1) {
+        name = FAULT_NAMES[scheduler.int(0, FAULT_NAMES.length - 1)]
+      }
+      if ((activeUntil.get(name) ?? Number.NEGATIVE_INFINITY) > time) continue
+      const duration = scheduler.int(RANDOM_FAULT_MIN_DURATION, RANDOM_FAULT_MAX_DURATION)
+      activeUntil.set(name, time + duration)
+      this.scheduledFaults.push({ at: time, name, duration, origin: 'ALEATORIA' })
+    }
     window.dispatchEvent(new CustomEvent('aerol-log', {
-      detail: active ? `Inyeccion activa: ${FAULT_LABELS[fault]}` : `Inyeccion retirada: ${FAULT_LABELS[fault]}`,
+      detail: `[ALEATORIA] ${this.scheduledFaults.length} fallas programadas · semilla ${seed >>> 0} · intervalo medio ${mean.toFixed(0)} s`,
     }))
-    this.onUpdate(this.snapshot())
+  }
+
+  loadGuion(text: string): GuionError[] {
+    this.scheduledFaults = []
+    const errors: GuionError[] = []
+    const lines = text.split(/\r?\n/)
+    lines.forEach((raw, index) => {
+      const line = raw.trim()
+      if (line.length === 0 || line.startsWith('#')) return
+      const match = /^t=(\d+(?:\.\d+)?)s\s+([a-z_]+)(?:\s+duracion=(\d+(?:\.\d+)?)s)?$/.exec(line)
+      if (!match) {
+        errors.push({ line: index + 1, message: 'formato esperado: t=20s falla [duracion=10s]' })
+        return
+      }
+      const name = match[2] as FaultName
+      if (!FAULT_NAMES.includes(name)) {
+        errors.push({ line: index + 1, message: `falla desconocida: ${match[2]}` })
+        return
+      }
+      const at = Number(match[1])
+      const duration = match[3] === undefined ? null : Number(match[3])
+      if (!Number.isFinite(at) || at <= 0) {
+        errors.push({ line: index + 1, message: 'el tiempo debe ser mayor que 0 s' })
+        return
+      }
+      if (duration !== null && (!Number.isFinite(duration) || duration <= 0)) {
+        errors.push({ line: index + 1, message: 'la duracion debe ser mayor que 0 s' })
+        return
+      }
+      this.scheduledFaults.push({ at, name, duration, origin: 'GUION' })
+    })
+    this.scheduledFaults.sort((left, right) => left.at - right.at)
+    if (errors.length === 0) {
+      window.dispatchEvent(new CustomEvent('aerol-log', {
+        detail: `[GUION] ${this.scheduledFaults.length} fallas programadas`,
+      }))
+    }
+    return errors
+  }
+
+  private processScheduledFaults(): void {
+    if (this.scheduledFaults.length === 0) return
+    this.scheduledFaults = this.scheduledFaults.filter((entry) => {
+      if (this.simClock < entry.at) return true
+      if (!this.faults.has(entry.name)) this.activateFault(entry.name, entry.origin, entry.duration)
+      return false
+    })
+  }
+
+  private noteLinkAction(): void {
+    if (!this.linkActive && this.linkLostSince !== null) this.linkHandledByDsl = true
+  }
+
+  private runLinkContingency(): void {
+    if (this.linkContingencyRunning) return
+    this.linkContingencyRunning = true
+    this.cancelCurrentMove()
+    const canReturn = this.battery >= this.baseReturnEnergyRequired()
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: `ACCION: contingencia automatica | CAUSA: enlace perdido > ${LINK_AUTO_CONTINGENCY_SECONDS} s`,
+    }))
+    void (async () => {
+      try {
+        if (canReturn) {
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: retorno a base | CAUSA: enlace perdido' }))
+          await this.returnToBase()
+        } else if (this.isSafeLandingSite(emergencyZone)
+          && this.battery >= this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))) {
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: zona segura | CAUSA: enlace perdido y reserva insuficiente' }))
+          await this.goTo(emergencyZone, 'ZONA SEGURA')
+          await this.invoke('aterrizar_seguro', [])
+        } else {
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: retencion segura | CAUSA: enlace perdido sin zona alcanzable' }))
+          await this.invoke('mantener_posicion_segura', [])
+        }
+      } finally {
+        this.linkContingencyRunning = false
+        this.linkHandledByDsl = true
+      }
+    })()
+  }
+
+  isContingencyActive(): boolean {
+    return this.linkContingencyRunning
+  }
+
+  faultRecords(): FaultRecord[] {
+    return [...this.faultHistory, ...this.activeFaultRecords.values()].map((record) => ({ ...record }))
   }
 
   reset(): void {
@@ -2104,6 +2356,14 @@ export class FlightWorld {
     this.evasionAttempts = 0
     this.evasionSucceeded = false
     this.faults.clear()
+    this.activeFaultRecords.clear()
+    this.faultHistory = []
+    this.faultCountAlerted = false
+    this.scheduledFaults = []
+    this.linkActive = true
+    this.linkLostSince = null
+    this.linkHandledByDsl = false
+    this.linkContingencyRunning = false
     this.staticObstacle.activo = false
     this.staticObstacle.visible = false
     this.mobileObstacle.stop()

@@ -31,6 +31,8 @@ const GNSS_RATE = 16 / 3
 const TEMPERATURE_HEATING = 0.9
 const TEMPERATURE_COOLING = 0.6
 const TEMPERATURE_GROUND_COOLING = 0.2
+type Ramp = { from: number; to: number; duration: number; elapsed: number }
+type GnssRamp = Ramp & { previousTarget: number }
 
 export class Environment {
   private readonly rng: Rng
@@ -49,6 +51,9 @@ export class Environment {
   private temperatureValue = 24
   private lastProximity = PROXIMITY_MAX_DISTANCE
   private lowConfidenceUntil = 0
+  private windRamp: Ramp | null = null
+  private gnssRamp: GnssRamp | null = null
+  private temperatureRamp: Ramp | null = null
   private load: EnvironmentLoad = { airborne: false, ascending: false, evading: false, battery: 100 }
   private events: string[] = []
   private windAlert = false
@@ -76,6 +81,50 @@ export class Environment {
 
   setGnssTarget(quality: number): void {
     this.gnssTarget = Math.max(0, Math.min(100, quality))
+  }
+
+  beginWindRamp(target: number, seconds: number): void {
+    this.windRamp = {
+      from: this.baseSpeed,
+      to: Math.max(0, Math.min(WIND_BASE_MAX, target)),
+      duration: Math.max(0.001, seconds),
+      elapsed: 0,
+    }
+  }
+
+  clearWindRamp(): void {
+    if (this.windRamp) this.baseSpeed = this.windRamp.from
+    this.windRamp = null
+  }
+
+  beginGnssRamp(target: number, seconds: number): void {
+    const quality = Math.max(0, Math.min(100, target))
+    this.gnssRamp = {
+      from: this.gnssQualityValue,
+      to: quality,
+      duration: Math.max(0.001, seconds),
+      elapsed: 0,
+      previousTarget: this.gnssTarget,
+    }
+    this.gnssTarget = quality
+  }
+
+  clearGnssRamp(): void {
+    if (this.gnssRamp) this.gnssTarget = this.gnssRamp.previousTarget
+    this.gnssRamp = null
+  }
+
+  beginTemperatureRamp(target: number, seconds: number): void {
+    this.temperatureRamp = {
+      from: this.temperatureValue,
+      to: Math.max(20, Math.min(60, target)),
+      duration: Math.max(0.001, seconds),
+      elapsed: 0,
+    }
+  }
+
+  clearTemperatureRamp(): void {
+    this.temperatureRamp = null
   }
 
   windVector(): { x: number; z: number } {
@@ -126,6 +175,11 @@ export class Environment {
     this.load = load
     this.elapsed += delta
 
+    if (this.windRamp) {
+      this.windRamp.elapsed = Math.min(this.windRamp.duration, this.windRamp.elapsed + delta)
+      const progress = this.windRamp.elapsed / this.windRamp.duration
+      this.baseSpeed = this.windRamp.from + (this.windRamp.to - this.windRamp.from) * progress
+    }
     const shock = this.rng.gaussian(0, 1)
     this.gust += -this.gustTheta * this.gust * delta + this.gustSigma * Math.sqrt(delta) * shock
     this.speedValue = Math.max(0, Math.min(WIND_MAX, this.baseSpeed + this.gust))
@@ -139,8 +193,14 @@ export class Environment {
       this.windAlert = false
     }
 
-    const gnssStep = GNSS_RATE * delta
-    this.gnssQualityValue += Math.max(-gnssStep, Math.min(gnssStep, this.gnssTarget - this.gnssQualityValue))
+    if (this.gnssRamp) {
+      this.gnssRamp.elapsed = Math.min(this.gnssRamp.duration, this.gnssRamp.elapsed + delta)
+      const progress = this.gnssRamp.elapsed / this.gnssRamp.duration
+      this.gnssQualityValue = this.gnssRamp.from + (this.gnssRamp.to - this.gnssRamp.from) * progress
+    } else {
+      const gnssStep = GNSS_RATE * delta
+      this.gnssQualityValue += Math.max(-gnssStep, Math.min(gnssStep, this.gnssTarget - this.gnssQualityValue))
+    }
     if (this.gnssQualityValue < GNSS_DEGRADED) {
       const bound = (GNSS_DEGRADED - this.gnssQualityValue) / GNSS_DEGRADED * GNSS_MAX_ERROR
       const stepX = this.rng.gaussian(0, 0.25) * Math.sqrt(delta)
@@ -173,6 +233,11 @@ export class Environment {
       ? TEMPERATURE_HEATING
       : load.airborne ? TEMPERATURE_COOLING : TEMPERATURE_GROUND_COOLING
     this.temperatureValue += Math.max(-rate * delta, Math.min(rate * delta, target - this.temperatureValue))
+    if (this.temperatureRamp) {
+      this.temperatureRamp.elapsed = Math.min(this.temperatureRamp.duration, this.temperatureRamp.elapsed + delta)
+      const progress = this.temperatureRamp.elapsed / this.temperatureRamp.duration
+      this.temperatureValue = this.temperatureRamp.from + (this.temperatureRamp.to - this.temperatureRamp.from) * progress
+    }
     this.temperatureValue = Math.max(20, Math.min(60, this.temperatureValue))
     if (this.temperatureValue > TEMPERATURE_POWER_LIMIT && !this.temperatureAlert) {
       this.temperatureAlert = true
@@ -208,6 +273,9 @@ export class Environment {
     this.temperatureValue = 24
     this.lastProximity = PROXIMITY_MAX_DISTANCE
     this.lowConfidenceUntil = 0
+    this.windRamp = null
+    this.gnssRamp = null
+    this.temperatureRamp = null
     this.load = { airborne: false, ascending: false, evading: false, battery: 100 }
     this.events = []
     this.windAlert = false

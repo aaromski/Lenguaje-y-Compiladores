@@ -230,14 +230,59 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       </details>
 
       <details class="panel fault-panel">
-        <summary><span class="summary-index">03</span><span>Inyeccion de fallas</span><span class="summary-meta" id="fault-count">0 ACTIVAS</span></summary>
+        <summary><span class="summary-index">03</span><span>Fallas y entorno</span><span class="summary-meta" id="fault-count">0 ACTIVAS · SEM 1</span></summary>
         <div class="panel-content fault-content">
-          <label class="fault-option"><input type="checkbox" data-fault="intruder"><span class="fault-copy"><strong>Intruso estatico</strong><small>Hover determinista · ${OBSTACLE_PLACEMENT_AHEAD} m por delante</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="dron_movil"><span class="fault-copy"><strong>Dron movil no cooperativo</strong><small>Cruce oblicuo 30-90 deg · 2-4 m/s · 6-12 m</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="ave"><span class="fault-copy"><strong>Ave en merodeo</strong><small>Deteccion optica 70% · lecturas inestables</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="grua_operando"><span class="fault-copy"><strong>Grua en operacion</strong><small>Barrido 0.05 rad/s · carga colgante</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="battery"><span class="fault-copy"><strong>Bateria critica</strong><small>Carga inicial al 9% · calculo RTL</small></span><span class="fault-indicator"></span></label>
-          <label class="fault-option"><input type="checkbox" data-fault="proximity"><span class="fault-copy"><strong>Sensor de proximidad degradado</strong><small>Lectura obsoleta/no valida</small></span><span class="fault-indicator"></span></label>
+          <div class="fault-tabs" role="tablist" aria-label="Modo de inyeccion de fallas">
+            <button type="button" class="scenario-tab is-selected" data-fault-mode="manual" role="tab" aria-selected="true">Manual</button>
+            <button type="button" class="scenario-tab" data-fault-mode="aleatorio" role="tab" aria-selected="false">Aleatorio</button>
+            <button type="button" class="scenario-tab" data-fault-mode="guion" role="tab" aria-selected="false">Guion</button>
+          </div>
+          <div class="fault-pane" data-fault-pane="manual">
+            <details class="fault-group">
+              <summary>Obstaculos</summary>
+              <div class="fault-group-body">
+                <label class="fault-option fault-compact" title="Hover determinista ${OBSTACLE_PLACEMENT_AHEAD} m por delante"><input type="checkbox" data-fault="intruder"><span class="fault-copy"><strong>Intruso estatico</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Cruce oblicuo 30-90 grados · 2-4 m/s · 6-12 m"><input type="checkbox" data-fault="dron_movil"><span class="fault-copy"><strong>Dron movil no cooperativo</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Deteccion optica 70% · lecturas inestables"><input type="checkbox" data-fault="ave"><span class="fault-copy"><strong>Ave en merodeo</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Barrido 0.05 rad/s · carga colgante"><input type="checkbox" data-fault="grua_operando"><span class="fault-copy"><strong>Grua en operacion</strong></span><span class="fault-indicator"></span></label>
+              </div>
+            </details>
+            <details class="fault-group">
+              <summary>Sensores y enlace</summary>
+              <div class="fault-group-body">
+                <label class="fault-option fault-compact" title="Lectura obsoleta o no valida"><input type="checkbox" data-fault="proximity"><span class="fault-copy"><strong>Proximidad degradada</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Calidad GNSS de 100 a 20 en 15 s"><input type="checkbox" data-fault="gnss_degradado"><span class="fault-copy"><strong>GNSS degradado</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Enlace perdido; contingencia automatica a los 10 s"><input type="checkbox" data-fault="enlace_perdido"><span class="fault-copy"><strong>Enlace perdido</strong></span><span class="fault-indicator"></span></label>
+              </div>
+            </details>
+            <details class="fault-group">
+              <summary>Energia</summary>
+              <div class="fault-group-body">
+                <label class="fault-option fault-compact" title="Carga inicial al 9% · calculo RTL"><input type="checkbox" data-fault="battery"><span class="fault-copy"><strong>Bateria critica</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="Temperatura a 52 C en 20 s; potencia reducida"><input type="checkbox" data-fault="sobrecalentamiento"><span class="fault-copy"><strong>Sobrecalentamiento</strong></span><span class="fault-indicator"></span></label>
+                <label class="fault-option fault-compact" title="0.3 V por celda menos"><input type="checkbox" data-fault="caida_voltaje"><span class="fault-copy"><strong>Caida de voltaje</strong></span><span class="fault-indicator"></span></label>
+              </div>
+            </details>
+            <details class="fault-group">
+              <summary>Entorno</summary>
+              <div class="fault-group-body">
+                <label class="fault-option fault-compact" title="Rampa de viento a 9 m/s en 10 s"><input type="checkbox" data-fault="viento_fuerte"><span class="fault-copy"><strong>Viento fuerte</strong></span><span class="fault-indicator"></span></label>
+              </div>
+            </details>
+          </div>
+          <div class="fault-pane" data-fault-pane="aleatorio" hidden>
+            <div class="fault-fields">
+              <label for="fault-mean-interval">Intervalo medio (s)<input id="fault-mean-interval" type="number" min="5" step="1" value="25"></label>
+              <label for="fault-seed">Semilla<input id="fault-seed" type="number" min="0" step="1" value="1"></label>
+            </div>
+            <p class="fault-hint">Fallas generadas con PRNG desde t=8 s, nunca dos a la vez ni repetidas mientras sigan activas.</p>
+          </div>
+          <div class="fault-pane" data-fault-pane="guion" hidden>
+            <label class="editor-label" for="fault-guion">GUION DE FALLAS <span>t=20s viento_fuerte</span></label>
+            <textarea id="fault-guion" spellcheck="false" aria-label="Guion de fallas">t=20s viento_fuerte
+t=45s gnss_degradado duracion=10s</textarea>
+            <div class="guion-errors" id="guion-errors" role="status"></div>
+          </div>
         </div>
       </details>
 
@@ -259,7 +304,12 @@ const pauseButton = byId<HTMLButtonElement>('pause-button')
 const resetButton = byId<HTMLButtonElement>('reset-button')
 const eventLog = byId<HTMLDivElement>('event-log')
 const faultBoxes = [...document.querySelectorAll<HTMLInputElement>('[data-fault]')]
+const faultSeedInput = byId<HTMLInputElement>('fault-seed')
+const faultMeanInput = byId<HTMLInputElement>('fault-mean-interval')
+const guionEditor = byId<HTMLTextAreaElement>('fault-guion')
+const guionErrors = byId<HTMLDivElement>('guion-errors')
 let currentScenario: 'a' | 'b' = 'a'
+let faultMode: 'manual' | 'aleatorio' | 'guion' = 'manual'
 let runToken = 0
 let runState: 'idle' | 'running' | 'paused' = 'idle'
 
@@ -308,6 +358,12 @@ function updateFlight(snapshot: FlightSnapshot): void {
   alert.textContent = snapshot.gnssQuality < 15
     ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
     : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
+  const activeFaults = snapshot.activeFaults
+  byId('fault-count').textContent = `${activeFaults.length} ACTIVAS · SEM ${snapshot.seed}`
+  byId('fault-count').classList.toggle('is-warning', activeFaults.length > 3)
+  faultBoxes.forEach((box) => {
+    box.checked = activeFaults.includes(box.dataset.fault as FaultName)
+  })
 }
 
 const world = new FlightWorld(byId<HTMLDivElement>('viewport'), updateFlight)
@@ -349,11 +405,24 @@ function setRunState(next: 'idle' | 'running' | 'paused'): void {
 async function runMission(): Promise<void> {
   runToken += 1
   const token = runToken
+  const seed = Math.max(0, Math.floor(Number(faultSeedInput.value) || 1))
+  const meanInterval = Math.max(5, Number(faultMeanInput.value) || 25)
+  guionErrors.replaceChildren()
+  world.setSeed(seed)
   world.reset()
-  faultBoxes.forEach((box) => { box.checked = false })
-  byId('fault-count').textContent = '0 ACTIVAS'
+  if (faultMode === 'aleatorio') {
+    world.startRandomFaultSchedule(seed, meanInterval)
+  } else if (faultMode === 'guion') {
+    const errors = world.loadGuion(guionEditor.value)
+    for (const error of errors) {
+      addLog(`ERROR guion linea ${error.line}: ${error.message}`, 'warning')
+      const row = document.createElement('div')
+      row.textContent = `Linea ${error.line}: ${error.message}`
+      guionErrors.append(row)
+    }
+  }
   setRunState('running')
-  addLog(`Inicio de mision ${currentScenario.toUpperCase()}`, 'system')
+  addLog(`Inicio de mision ${currentScenario.toUpperCase()} · semilla ${seed} · fallas ${faultMode.toUpperCase()}`, 'system')
   const initialValues: Record<string, RuntimeValue> = {
     altitud_crucero: quantity(8, 'm'),
     altitud_objetivo: quantity(8, 'm'),
@@ -382,8 +451,8 @@ async function runMission(): Promise<void> {
       addLog(`${label} linea ${diagnostic.line}, columna ${diagnostic.column}: ${diagnostic.message}`, diagnostic.severity === 'error' ? 'warning' : 'system')
     })
     if (token === runToken) {
-      if (world.isAirborne()) await world.abortSafely()
-      else await world.invoke('desarmar_motores', [])
+      if (world.isAirborne() && !world.isContingencyActive()) await world.abortSafely()
+      else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
       addLog('Programa finalizado', 'system')
       if (currentScenario === 'b' && world.hasDeliveredPackage()) {
         byId<HTMLInputElement>('follow-toggle').checked = false
@@ -395,8 +464,8 @@ async function runMission(): Promise<void> {
     if (token === runToken) {
       const message = error instanceof Error ? error.message : 'Error desconocido del interprete'
       addLog(message, 'warning')
-      if (world.isAirborne()) await world.abortSafely()
-      else await world.invoke('desarmar_motores', [])
+      if (world.isAirborne() && !world.isContingencyActive()) await world.abortSafely()
+      else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
     }
   } finally {
     if (token === runToken) setRunState('idle')
@@ -424,8 +493,7 @@ async function resetMission(): Promise<void> {
   setRunState('idle')
   eventLog.replaceChildren()
   addLog('Estado restablecido', 'system')
-  faultBoxes.forEach((box) => { box.checked = false })
-  byId('fault-count').textContent = '0 ACTIVAS'
+  guionErrors.replaceChildren()
 }
 document.querySelectorAll<HTMLButtonElement>('[data-scenario]').forEach((button) => {
   button.addEventListener('click', () => setScenario(button.dataset.scenario as 'a' | 'b'))
@@ -434,9 +502,21 @@ byId<HTMLButtonElement>('restore-script').addEventListener('click', () => setSce
 
 faultBoxes.forEach((box) => {
   box.addEventListener('change', () => {
-    const activeCount = faultBoxes.filter((input) => input.checked).length
-    byId('fault-count').textContent = `${activeCount} ACTIVAS`
-    world.injectFault(box.dataset.fault as FaultName)
+    world.injectFault(box.dataset.fault as FaultName, 'MANUAL')
+  })
+})
+
+document.querySelectorAll<HTMLButtonElement>('[data-fault-mode]').forEach((button) => {
+  button.addEventListener('click', () => {
+    faultMode = button.dataset.faultMode as 'manual' | 'aleatorio' | 'guion'
+    document.querySelectorAll<HTMLButtonElement>('[data-fault-mode]').forEach((option) => {
+      const selected = option === button
+      option.classList.toggle('is-selected', selected)
+      option.setAttribute('aria-selected', String(selected))
+    })
+    document.querySelectorAll<HTMLElement>('[data-fault-pane]').forEach((pane) => {
+      pane.hidden = pane.dataset.faultPane !== faultMode
+    })
   })
 })
 

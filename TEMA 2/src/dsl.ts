@@ -42,7 +42,7 @@ const primitiveArities = new Map<string, number>([
   ['seleccionar_punto_clave', 0], ['punto_clave_x', 0], ['punto_clave_y', 0],
   ['punto_clave_z', 0], ['existe_zona_emergencia_alcanzable', 0],
   ['seleccionar_zona_emergencia', 0], ['zona_emergencia_x', 0], ['zona_emergencia_y', 0],
-  ['zona_emergencia_z', 0], ['sensores_validos', 0], ['ruta_bloqueada', 0],
+  ['zona_emergencia_z', 0], ['sensores_validos', 0], ['enlace_activo', 0], ['ruta_bloqueada', 0],
   ['condicion_adversa_persistente', 0], ['objetivo_alcanzable', 0],
   ['evasion_completada', 0],
   ['avanzar_al_siguiente_punto', 0], ['ruta_completada', 0],
