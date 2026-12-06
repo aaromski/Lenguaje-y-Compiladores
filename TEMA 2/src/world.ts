@@ -1,0 +1,1829 @@
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { Quantity, RuntimeValue } from './dsl'
+import { createRng, type Rng } from './rng'
+
+export type FaultName = 'intruder' | 'battery' | 'proximity'
+export const BATTERY_CRITICAL_PERCENT = 10
+export const OBSTACLE_DETECTION_DISTANCE = 6.5
+export const OBSTACLE_SAFETY_DISTANCE = 3.5
+export const OBSTACLE_PLACEMENT_AHEAD = 8
+export const ULTIMO_RECURSO_PCT = 3
+export type FlightSnapshot = {
+  x: number
+  y: number
+  altitude: number
+  yaw: number
+  pitch: number
+  roll: number
+  speed: number
+  battery: number
+  cellVoltage: number
+  temperature: number
+  obstacleDistance: number
+  sensorValid: boolean
+  motorsArmed: boolean
+  airborne: boolean
+  mode: string
+  waypoint: number
+  waypointCount: number
+  payloadReleased: boolean
+  routeName: string
+}
+
+type Point = { x: number; y: number; z: number }
+const MAX_OPERATIONAL_ALTITUDE = 14
+const BATTERY_PERCENT_PER_LAP = 22
+const BATTERY_RETURN_MARGIN = 3
+const EVASION_SPEED = 9.8
+const EVASION_BATTERY_FACTOR = 1.45
+const EVASION_APPROACH_SPEED = 2.5
+const ROUTE_BLOCKED_READS = 3
+const ADVERSE_PERSISTENCE_SECONDS = 3
+const HOVER_DRAIN_PERCENT_PER_SECOND = 0.03
+const baseLandingPoint: Point = { x: 0, y: 0, z: 0.8 }
+const receiverRoofPoint: Point = { x: 89, y: 8, z: 9.5 }
+const DELIVERY_HOVER_ALTITUDE = 10.12
+type RoutePlan = { name: string; route: Point[]; checkpoints: Point[]; emergency: Point; delivery: Point; approach: Point[] }
+const makeRoutePlan = (name: string, route: Point[], checkpoints: Point[], emergency: Point, approach: Point[]): RoutePlan => ({
+  name,
+  route,
+  checkpoints,
+  emergency,
+  delivery: receiverRoofPoint,
+  approach: [...approach, { x: 103, y: -8, z: 12 }, { x: 103, y: 8, z: 12 }, { x: 89, y: 8, z: 12 }],
+})
+const routePlans: RoutePlan[] = [
+  makeRoutePlan('AVENIDA SUR', [
+    { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 7, y: -29, z: 9 },
+    { x: 40, y: -29, z: 10 }, { x: 40, y: -8, z: 10 }, { x: 58, y: -8, z: 11 },
+    { x: 101, y: -8, z: 12 }, { x: 101, y: 14, z: 12 }, { x: 101, y: 34, z: 12 },
+    { x: 79, y: 34, z: 11 }, { x: 58, y: 34, z: 12 }, { x: 40, y: 34, z: 11 },
+    { x: 40, y: 14, z: 10 }, { x: 7, y: 14, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
+  ], [
+    { x: 27, y: -20, z: 0 }, { x: 70, y: -20, z: 0 }, { x: 90, y: -20, z: 0 }, { x: 27, y: 24, z: 0 }, { x: 91, y: 24, z: 0 },
+  ], { x: 90, y: -20, z: 0 }, [
+    { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 58, y: -8, z: 10 }, { x: 101, y: -8, z: 10 }, { x: 103, y: -5, z: 9 },
+  ]),
+  makeRoutePlan('CORREDOR CENTRAL', [
+    { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 40, y: 14, z: 10 },
+    { x: 40, y: 34, z: 10 }, { x: 58, y: 34, z: 11 }, { x: 79, y: 34, z: 11 }, { x: 101, y: 34, z: 12 },
+    { x: 101, y: 14, z: 12 }, { x: 101, y: -8, z: 11 }, { x: 58, y: -8, z: 10 }, { x: 58, y: -29, z: 11 },
+    { x: 40, y: -29, z: 10 }, { x: 7, y: -29, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
+  ], [
+    { x: 27, y: -20, z: 0 }, { x: 70, y: -20, z: 0 }, { x: 90, y: -20, z: 0 }, { x: 27, y: 24, z: 0 }, { x: 91, y: 24, z: 0 },
+  ], { x: 91, y: 24, z: 0 }, [
+    { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 40, y: 14, z: 10 }, { x: 40, y: 34, z: 10 },
+    { x: 79, y: 34, z: 11 }, { x: 101, y: 34, z: 12 }, { x: 101, y: 14, z: 11 }, { x: 101, y: -8, z: 10 }, { x: 103, y: -8, z: 9 },
+  ]),
+  makeRoutePlan('ZIGZAG ESTE', [
+    { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 7, y: -29, z: 9 }, { x: 58, y: -29, z: 11 },
+    { x: 58, y: -8, z: 10 }, { x: 101, y: -8, z: 12 }, { x: 101, y: 14, z: 12 }, { x: 101, y: 34, z: 12 },
+    { x: 79, y: 34, z: 11 }, { x: 58, y: 34, z: 11 }, { x: 40, y: 34, z: 10 }, { x: 40, y: 14, z: 10 },
+    { x: 7, y: 14, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
+  ], [
+    { x: 27, y: -20, z: 0 }, { x: 70, y: -20, z: 0 }, { x: 90, y: -20, z: 0 }, { x: 27, y: 24, z: 0 }, { x: 91, y: 24, z: 0 },
+  ], { x: 70, y: -20, z: 0 }, [
+    { x: 7, y: -8, z: 8 }, { x: 7, y: -29, z: 9 }, { x: 58, y: -29, z: 11 }, { x: 58, y: -8, z: 10 }, { x: 101, y: -8, z: 11 }, { x: 103, y: -8, z: 9 },
+  ]),
+  makeRoutePlan('AVENIDAS CRUZADAS', [
+    { x: 0, y: 0, z: 0 }, { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 58, y: -8, z: 10 },
+    { x: 58, y: -29, z: 11 }, { x: 101, y: -29, z: 12 }, { x: 101, y: -8, z: 11 }, { x: 101, y: 14, z: 12 },
+    { x: 101, y: 34, z: 12 }, { x: 58, y: 34, z: 11 }, { x: 40, y: 34, z: 10 }, { x: 40, y: 14, z: 10 },
+    { x: 40, y: -8, z: 9 }, { x: 7, y: -8, z: 8 }, { x: 4, y: 7, z: 0 },
+  ], [
+    { x: 27, y: -20, z: 0 }, { x: 70, y: -20, z: 0 }, { x: 90, y: -20, z: 0 }, { x: 27, y: 24, z: 0 }, { x: 91, y: 24, z: 0 },
+  ], { x: 27, y: 24, z: 0 }, [
+    { x: 7, y: -8, z: 8 }, { x: 40, y: -8, z: 9 }, { x: 58, y: -8, z: 10 }, { x: 58, y: -29, z: 11 },
+    { x: 101, y: -29, z: 12 }, { x: 101, y: -8, z: 11 }, { x: 101, y: 14, z: 10 },
+  ]),
+]
+let activeRouteIndex = 0
+let activeRouteName = routePlans[0].name
+let route = routePlans[0].route
+let checkpoints = routePlans[0].checkpoints
+let emergencyZone = routePlans[0].emergency
+let deliveryPoint = routePlans[0].delivery
+let deliveryApproach = routePlans[0].approach
+let deliveryReturnRoute: Point[] = [...deliveryApproach.slice(0, -1).reverse(), baseLandingPoint]
+
+function selectRandomRoutePlan(random: () => number): void {
+  let nextIndex = Math.floor(random() * routePlans.length)
+  if (routePlans.length > 1 && nextIndex === activeRouteIndex) {
+    nextIndex = (nextIndex + 1 + Math.floor(random() * (routePlans.length - 1))) % routePlans.length
+  }
+  activeRouteIndex = nextIndex
+  const plan = routePlans[activeRouteIndex]
+  activeRouteName = plan.name
+  route = plan.route
+  checkpoints = plan.checkpoints
+  emergencyZone = plan.emergency
+  deliveryPoint = plan.delivery
+  deliveryApproach = plan.approach
+  deliveryReturnRoute = [...deliveryApproach.slice(0, -1).reverse(), baseLandingPoint]
+}
+
+type Structure = { name: string; x: number; y: number; width: number; depth: number; height: number; color: string; kind: 'warehouse' | 'tower' | 'receiver' | 'house' }
+const structures: Structure[] = [
+  { name: 'ALMACEN 01', x: 27, y: 3, width: 18, depth: 16, height: 7, color: '#b8aa87', kind: 'warehouse' },
+  { name: 'TORRE DE CONTROL', x: 49, y: 5, width: 12, depth: 12, height: 18, color: '#738a87', kind: 'tower' },
+  { name: 'ALMACEN 02', x: 72, y: 4, width: 18, depth: 14, height: 8, color: '#a89476', kind: 'warehouse' },
+  { name: 'CENTRO DE RECEPCION', x: 89, y: 8, width: 16, depth: 14, height: 9, color: '#82958d', kind: 'receiver' },
+  { name: 'CASA SUR 01', x: 16, y: -18, width: 9, depth: 8, height: 3, color: '#c4b397', kind: 'house' },
+  { name: 'CASA NORTE 01', x: 16, y: 23, width: 9, depth: 8, height: 3.3, color: '#b99f84', kind: 'house' },
+  { name: 'CASA NORTE 02', x: 49, y: 23, width: 10, depth: 8, height: 3.5, color: '#c8b99a', kind: 'house' },
+  { name: 'CASA NORTE 03', x: 70, y: 23, width: 9, depth: 9, height: 3.2, color: '#c9b596', kind: 'house' },
+  { name: 'CASA ESTE 01', x: 109, y: 20, width: 10, depth: 9, height: 3.4, color: '#b9aa8e', kind: 'house' },
+]
+const trafficRoute: Point[] = [
+  { x: -20, y: -8, z: 0 },
+  { x: 7, y: -8, z: 0 },
+  { x: 40, y: -8, z: 0 },
+  { x: 58, y: -8, z: 0 },
+  { x: 101, y: -8, z: 0 },
+  { x: 101, y: 14, z: 0 },
+  { x: 101, y: 34, z: 0 },
+  { x: 79, y: 34, z: 0 },
+  { x: 58, y: 34, z: 0 },
+  { x: 40, y: 34, z: 0 },
+  { x: 40, y: 14, z: 0 },
+  { x: 40, y: -8, z: 0 },
+  { x: 7, y: -8, z: 0 },
+  { x: -20, y: -8, z: 0 },
+]
+const trafficSignalNodeIndices = new Set([2, 3, 4, 5, 6, 8, 9, 10])
+type TrafficCar = { group: THREE.Group; progress: number; speed: number; active: boolean; wait: number; direction: 1 | -1 }
+type TrafficSignalHead = { group: THREE.Group; bulbs: THREE.Mesh[] }
+type TrafficLight = { position: THREE.Vector3; axis: 'horizontal' | 'vertical'; horizontal: TrafficSignalHead; vertical: TrafficSignalHead }
+const worldPosition = (point: Point) => new THREE.Vector3(point.x, point.z, point.y)
+const pointFromValues = (args: RuntimeValue[]): Point => {
+  const values = args.map((value) => {
+    if (typeof value !== 'object') throw new Error('Las coordenadas de mover_a deben ser magnitudes en metros')
+    if (value.unit !== 'm') throw new Error('Las coordenadas de mover_a deben usar metros (m)')
+    return value.value
+  })
+  return { x: values[0], y: values[1], z: values[2] }
+}
+const quantity = (value: number, unit: string): Quantity => ({ value, unit })
+
+export class FlightWorld {
+  readonly scene = new THREE.Scene()
+  readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300)
+  readonly renderer: THREE.WebGLRenderer
+  readonly controls: OrbitControls
+  readonly drone: THREE.Group
+  readonly intruder: THREE.Group
+  private readonly container: HTMLElement
+  private readonly onUpdate: (snapshot: FlightSnapshot) => void
+  private readonly faults = new Set<FaultName>()
+  private routeWorld = route.map(worldPosition)
+  private referenceLoopDistance = this.measureLoopDistance(this.routeWorld)
+  private checkpointWorld = checkpoints.map(worldPosition)
+  private emergencyWorld = worldPosition(emergencyZone)
+  private readonly droneBody: THREE.Group
+  private readonly intruderBody: THREE.Group
+  private readonly rotors: THREE.Mesh[] = []
+  private readonly trafficCars: TrafficCar[] = []
+  private readonly trafficLights: TrafficLight[] = []
+  private readonly trafficWorldRoute = trafficRoute.map(worldPosition)
+  private readonly trafficSegmentLengths: number[] = []
+  private trafficRouteLength = 0
+  private trafficClock = 0
+  private speedMultiplier: 1 | 2 | 10 = 1
+  private readonly routeVisuals = new THREE.Group()
+  private baseRouteCreated = false
+  private target: THREE.Vector3 | null = null
+  private targetResolver: (() => void) | null = null
+  private navigationGeneration = 0
+  private resumeTarget: THREE.Vector3 | null = null
+  private resumeMode: string | null = null
+  private intruderRoute: THREE.Vector3[] = []
+  private avoidingIntruder = false
+  private evasionAttempts = 0
+  private readonly evasionAttemptLimit = 4
+  private evasionSucceeded = false
+  private selectedCheckpoint = 0
+  private routeIndex = 1
+  private completedLaps = 0
+  private waypoint = 0
+  private deliveryApproachIndex = 0
+  private deliveryReturnIndex = 0
+  private cargoPackage: THREE.Group | null = null
+  private deliveredPackage: THREE.Group | null = null
+  private deliveryMission = false
+  private lastValidDistance = 35
+  private readonly rng: Rng = createRng(1)
+  private seed = 1
+  private simClock = 0
+  private obstacleCloseReads = 0
+  private adverseSince: number | null = null
+  private battery = 100
+  private cellVoltage = 4.2
+  private temperature = 24
+  private motorsArmed = false
+  private airborne = false
+  private payloadReleased = false
+  private paused = false
+  private follow = false
+  private followMode: 'smooth' | 'close' = 'smooth'
+  private lastFollowPosition: THREE.Vector3 | null = null
+  private running = true
+  private currentMode = 'EN ESPERA'
+  private lastFramePosition = new THREE.Vector3()
+  private lastFrameAt = performance.now()
+  private speed = 0
+  private lastSnapshotAt = 0
+  private propellerAngle = 0
+
+  constructor(container: HTMLElement, onUpdate: (snapshot: FlightSnapshot) => void) {
+    this.container = container
+    this.onUpdate = onUpdate
+    this.scene.background = new THREE.Color('#a9c5c6')
+    this.scene.fog = new THREE.Fog('#a9c5c6', 75, 190)
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.setSize(container.clientWidth, container.clientHeight)
+    this.renderer.domElement.className = 'flight-canvas'
+    this.renderer.domElement.setAttribute('aria-label', 'Vista tridimensional de la mision')
+    container.append(this.renderer.domElement)
+
+    this.camera.position.set(72, 88, 84)
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement)
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = 0.06
+    this.controls.maxPolarAngle = Math.PI * 0.49
+    this.controls.minDistance = 12
+    this.controls.maxDistance = 145
+    this.controls.target.set(50, 5, 0)
+
+    this.scene.add(new THREE.HemisphereLight('#f4fbf7', '#69786c', 2.3))
+    const sun = new THREE.DirectionalLight('#fff0d3', 3.1)
+    sun.position.set(-25, 45, 28)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.camera.left = -70
+    sun.shadow.camera.right = 70
+    sun.shadow.camera.top = 70
+    sun.shadow.camera.bottom = -70
+    this.scene.add(sun)
+    this.createTerrain()
+    this.createRoute()
+    this.createTraffic()
+    this.drone = this.createDrone('#e2a04b')
+    this.drone.position.copy(worldPosition(baseLandingPoint))
+    this.intruder = this.createDrone('#e85f56', 0.78)
+    this.intruder.visible = false
+    this.droneBody = this.drone
+    this.intruderBody = this.intruder
+    this.scene.add(this.droneBody, this.intruderBody)
+
+    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver.observe(container)
+    this.animate()
+    this.onUpdate(this.snapshot())
+  }
+
+  private readonly resizeObserver: ResizeObserver
+
+  private createTerrain(): void {
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(260, 220),
+      new THREE.MeshStandardMaterial({ color: '#829584', roughness: 1 }),
+    )
+    ground.rotation.x = -Math.PI / 2
+    ground.position.y = -0.15
+    ground.receiveShadow = true
+    this.scene.add(ground)
+    this.createStreetNetwork()
+    this.createAltitudeLimit()
+
+    const grid = new THREE.GridHelper(240, 48, '#d7dfcd', '#a8b7a4')
+    grid.position.y = -0.1
+    const gridMaterials = Array.isArray(grid.material) ? grid.material : [grid.material]
+    for (const material of gridMaterials) {
+      material.transparent = true
+      material.opacity = 0.36
+    }
+    this.scene.add(grid)
+    this.createStructures()
+
+    for (const [x, z, scale] of [[-28, -26, 1.15], [112, -30, 1.4], [111, 38, 1.1], [-26, 38, 1.5], [5, 48, 0.8]]) {
+      const tree = new THREE.Group()
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 3.5 * scale, 7), new THREE.MeshStandardMaterial({ color: '#695e48' }))
+      trunk.position.y = 1.75 * scale
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(2.2 * scale, 5 * scale, 7), new THREE.MeshStandardMaterial({ color: '#526b58', roughness: 1 }))
+      crown.position.y = 5 * scale
+      crown.castShadow = true
+      tree.add(trunk, crown)
+      tree.position.set(x, 0, z)
+      this.scene.add(tree)
+    }
+  }
+
+  private createStreetNetwork(): void {
+    const roadMaterial = new THREE.MeshStandardMaterial({ color: '#58615e', roughness: 0.98 })
+    const laneMaterial = new THREE.MeshStandardMaterial({ color: '#e5d6a5', roughness: 0.9 })
+    const roadX = [-29, -8, 14, 34]
+    const roadZ = [7, 40, 58, 79, 101]
+    for (const z of roadX) {
+      const road = new THREE.Mesh(new THREE.BoxGeometry(150, 0.08, 3.6), roadMaterial)
+      road.position.set(45, -0.06, z)
+      road.receiveShadow = true
+      this.scene.add(road)
+      for (let x = -18; x < 120; x += 8) {
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.02, 0.1), laneMaterial)
+        dash.position.set(x, -0.008, z)
+        this.scene.add(dash)
+      }
+    }
+    for (const x of roadZ) {
+      const road = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 76), roadMaterial)
+      road.position.set(x, -0.06, 3)
+      road.receiveShadow = true
+      this.scene.add(road)
+      for (let z = -32; z < 40; z += 8) {
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 4), laneMaterial)
+        dash.position.set(x, -0.008, z)
+        this.scene.add(dash)
+      }
+    }
+    const curbMaterial = new THREE.MeshStandardMaterial({ color: '#aeb6a7', roughness: 0.98 })
+    for (const z of [-8, 14]) {
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(150, 0.12, 0.22), curbMaterial)
+        curb.position.set(45, 0.005, z + side * 2.05)
+        this.scene.add(curb)
+      }
+    }
+  }
+
+  private createTraffic(): void {
+    this.trafficSegmentLengths.length = 0
+    this.trafficRouteLength = 0
+    for (let index = 0; index < this.trafficWorldRoute.length - 1; index += 1) {
+      const current = this.trafficWorldRoute[index]
+      const next = this.trafficWorldRoute[index + 1]
+      const length = current.distanceTo(next)
+      this.trafficSegmentLengths.push(length)
+      this.trafficRouteLength += length
+    }
+
+    this.trafficWorldRoute.forEach((position, index) => {
+      const previous = this.trafficWorldRoute[Math.max(0, index - 1)]
+      const next = this.trafficWorldRoute[Math.min(this.trafficWorldRoute.length - 1, index + 1)]
+      const axis = Math.abs(next.x - previous.x) >= Math.abs(next.z - previous.z) ? 'horizontal' : 'vertical'
+      if (trafficSignalNodeIndices.has(index)) {
+        const horizontal = this.createTrafficSignalHead(new THREE.Vector3(position.x, 0, position.z - 2.7))
+        const vertical = this.createTrafficSignalHead(new THREE.Vector3(position.x + 2.7, 0, position.z))
+        horizontal.group.rotation.y = Math.PI / 2
+        this.trafficLights.push({ position, axis, horizontal, vertical })
+        this.scene.add(horizontal.group, vertical.group)
+      }
+    })
+
+    const colors = ['#657d73', '#71837b', '#92816d', '#a16e58', '#70807a', '#9c8b73', '#60796f', '#84745f']
+    for (let index = 0; index < 8; index += 1) {
+      const group = this.createTrafficCar(colors[index])
+      const direction: 1 | -1 = index < 4 ? 1 : -1
+      const laneIndex = index % 4
+      const car: TrafficCar = {
+        group,
+        progress: this.trafficRouteLength * (laneIndex + 0.5) / 4,
+        speed: 0,
+        active: true,
+        wait: index * 1.5,
+        direction,
+      }
+      this.trafficCars.push(car)
+      this.scene.add(group)
+      const pose = this.trafficPose(car.progress, car.direction)
+      group.position.copy(pose.position)
+      group.rotation.y = Math.atan2(pose.direction.x, pose.direction.z)
+    }
+    this.updateTrafficLights()
+  }
+
+  private createTrafficSignalHead(position: THREE.Vector3): TrafficSignalHead {
+    const group = new THREE.Group()
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 2.5, 8), new THREE.MeshStandardMaterial({ color: '#47534f', roughness: 0.82 }))
+    pole.position.y = 1.25
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.05, 0.34), new THREE.MeshStandardMaterial({ color: '#293532', roughness: 0.68 }))
+    housing.position.y = 2.55
+    group.add(pole, housing)
+    const bulbs: THREE.Mesh[] = []
+    const litColors = ['#e35e50', '#e3b65e', '#67b889']
+    for (let index = 0; index < 3; index += 1) {
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), new THREE.MeshBasicMaterial({ color: '#343b38' }))
+      bulb.position.set(0, 2.88 - index * 0.33, 0.19)
+      ;(bulb.material as THREE.MeshBasicMaterial).userData.litColor = litColors[index]
+      bulbs.push(bulb)
+      group.add(bulb)
+    }
+    group.position.copy(position)
+    return { group, bulbs }
+  }
+
+  private createTrafficCar(color: string): THREE.Group {
+    const car = new THREE.Group()
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.08 })
+    const glassMaterial = new THREE.MeshStandardMaterial({ color: '#9ab3ad', roughness: 0.34, metalness: 0.12 })
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.48, 1.65), bodyMaterial)
+    chassis.position.y = 0.48
+    chassis.castShadow = true
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.38, 0.86), glassMaterial)
+    cabin.position.set(0, 0.88, -0.08)
+    cabin.castShadow = true
+    car.add(chassis, cabin)
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: '#303735', roughness: 0.96 })
+    for (const x of [-0.48, 0.48]) {
+      for (const z of [-0.52, 0.52]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.12, 10), wheelMaterial)
+        wheel.rotation.z = Math.PI / 2
+        wheel.position.set(x, 0.26, z)
+        car.add(wheel)
+      }
+    }
+    const headlightMaterial = new THREE.MeshBasicMaterial({ color: '#f0dfab' })
+    const tailLightMaterial = new THREE.MeshBasicMaterial({ color: '#bd5d50' })
+    for (const x of [-0.26, 0.26]) {
+      const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.08), headlightMaterial)
+      headlight.position.set(x, 0.52, 0.84)
+      const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.08), tailLightMaterial)
+      tailLight.position.set(x, 0.52, -0.84)
+      car.add(headlight, tailLight)
+    }
+    return car
+  }
+
+  private trafficPose(progress: number, travelDirection: 1 | -1 = 1): { position: THREE.Vector3; direction: THREE.Vector3 } {
+    let remaining = travelDirection === 1
+      ? THREE.MathUtils.clamp(progress, 0, this.trafficRouteLength)
+      : this.trafficRouteLength - THREE.MathUtils.clamp(progress, 0, this.trafficRouteLength)
+    for (let index = 0; index < this.trafficSegmentLengths.length; index += 1) {
+      const segmentLength = this.trafficSegmentLengths[index]
+      if (remaining <= segmentLength || index === this.trafficSegmentLengths.length - 1) {
+        const start = this.trafficWorldRoute[index]
+        const end = this.trafficWorldRoute[index + 1]
+        const fraction = segmentLength > 0 ? Math.min(1, remaining / segmentLength) : 0
+        const direction = end.clone().sub(start).setY(0).normalize().multiplyScalar(travelDirection)
+        const position = start.clone().lerp(end, fraction).setY(0.48)
+        const rightLane = new THREE.Vector3(direction.z, 0, -direction.x)
+        position.addScaledVector(rightLane, 0.9)
+        return { position, direction }
+      }
+      remaining -= segmentLength
+    }
+    return { position: new THREE.Vector3(), direction: new THREE.Vector3(1, 0, 0) }
+  }
+
+  private updateTrafficLights(): void {
+    const phase = this.trafficClock % 24
+    const horizontalGreen = phase < 10
+    const horizontalAmber = phase >= 10 && phase < 12
+    const verticalGreen = phase >= 12 && phase < 22
+    const verticalAmber = phase >= 22
+    const setHead = (head: TrafficSignalHead, state: 'red' | 'amber' | 'green') => {
+      const activeIndex = state === 'red' ? 0 : state === 'amber' ? 1 : 2
+      head.bulbs.forEach((bulb, index) => {
+        const material = bulb.material as THREE.MeshBasicMaterial
+        material.color.set(index === activeIndex ? material.userData.litColor as string : '#343b38')
+      })
+    }
+    for (const light of this.trafficLights) {
+      setHead(light.horizontal, horizontalGreen ? 'green' : horizontalAmber ? 'amber' : 'red')
+      setHead(light.vertical, verticalGreen ? 'green' : verticalAmber ? 'amber' : 'red')
+    }
+  }
+
+  private updateTrafficVehicles(delta: number): void {
+    if (delta <= 0 || this.trafficRouteLength <= 0) return
+    this.trafficClock += delta
+    this.updateTrafficLights()
+    for (let index = 0; index < this.trafficCars.length; index += 1) {
+      const car = this.trafficCars[index]
+      if (!car.active) {
+        car.wait -= delta
+        if (car.wait <= 0) {
+          car.active = true
+          car.progress = 0
+          car.wait = 0
+          car.group.visible = true
+        } else {
+          car.group.visible = false
+          continue
+        }
+      }
+      if (car.progress >= this.trafficRouteLength) {
+        car.active = false
+        car.wait = 6 + index * 0.8
+        car.group.visible = false
+        continue
+      }
+
+      const pose = this.trafficPose(car.progress, car.direction)
+      const rightLane = new THREE.Vector3(pose.direction.z, 0, -pose.direction.x)
+      let gap = Number.POSITIVE_INFINITY
+      for (const other of this.trafficCars) {
+        if (other === car || !other.active) continue
+        const otherPose = this.trafficPose(other.progress, other.direction)
+        const separation = otherPose.position.clone().sub(pose.position)
+        const forwardGap = separation.dot(pose.direction)
+        const lateralGap = Math.abs(separation.dot(rightLane))
+        if (forwardGap > 0 && lateralGap < 1.25) gap = Math.min(gap, forwardGap)
+      }
+      let speed = 3.6
+      if (gap < 7) speed = Math.min(speed, Math.max(0, gap - 4.2) * 1.2)
+
+      const movementAxis = Math.abs(pose.direction.x) >= Math.abs(pose.direction.z) ? 'horizontal' : 'vertical'
+      let nextSignal: TrafficLight | null = null
+      let nextSignalDistance = Number.POSITIVE_INFINITY
+      for (const light of this.trafficLights) {
+        const distance = Math.hypot(pose.position.x - light.position.x, pose.position.z - light.position.z)
+        if (distance > 0.35 && distance < 5 && distance < nextSignalDistance) {
+          nextSignal = light
+          nextSignalDistance = distance
+        }
+      }
+      if (nextSignal && nextSignal.axis === movementAxis && nextSignalDistance < 4.2) {
+        const phase = this.trafficClock % 24
+        const green = nextSignal.axis === 'horizontal' ? phase < 10 : phase >= 12 && phase < 22
+        const amber = nextSignal.axis === 'horizontal' ? phase >= 10 && phase < 12 : phase >= 22
+        if (!green && !amber) speed = Math.min(speed, Math.max(0, nextSignalDistance - 2.3) * 1.8)
+      }
+      car.speed = speed
+      car.progress += speed * delta
+      const nextPose = this.trafficPose(car.progress, car.direction)
+      car.group.position.copy(nextPose.position)
+      const targetAngle = Math.atan2(nextPose.direction.x, nextPose.direction.z)
+      let angleDelta = targetAngle - car.group.rotation.y
+      angleDelta = Math.atan2(Math.sin(angleDelta), Math.cos(angleDelta))
+      car.group.rotation.y += angleDelta * Math.min(1, delta * 8)
+    }
+  }
+
+  private createAltitudeLimit(): void {
+    const corners = [
+      new THREE.Vector3(-3, MAX_OPERATIONAL_ALTITUDE, -31),
+      new THREE.Vector3(120, MAX_OPERATIONAL_ALTITUDE, -31),
+      new THREE.Vector3(120, MAX_OPERATIONAL_ALTITUDE, 37),
+      new THREE.Vector3(-3, MAX_OPERATIONAL_ALTITUDE, 37),
+    ]
+    const boundary = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(corners),
+      new THREE.LineDashedMaterial({ color: '#dc9960', dashSize: 1.8, gapSize: 1.2, transparent: true, opacity: 0.82 }),
+    )
+    boundary.computeLineDistances()
+    this.scene.add(boundary)
+    const limitLabel = this.createLabel(`TECHO OPERATIVO ${MAX_OPERATIONAL_ALTITUDE} m`, '#7a4937', '#fff0d6', 13)
+    limitLabel.scale.set(14, 2.4, 1)
+    limitLabel.position.set(2, MAX_OPERATIONAL_ALTITUDE, -30)
+    this.scene.add(limitLabel)
+  }
+
+  private createLabel(text: string, background: string, foreground: string, fontSize = 12): THREE.Sprite {
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('No se pudo crear la etiqueta del escenario')
+    canvas.width = 512
+    canvas.height = 96
+    context.fillStyle = background
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.strokeStyle = foreground
+    context.lineWidth = 3
+    context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4)
+    context.fillStyle = foreground
+    context.font = `600 ${fontSize * 4}px Manrope, sans-serif`
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 28)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }))
+    sprite.scale.set(8.5, 1.6, 1)
+    return sprite
+  }
+
+  private createStructures(): void {
+    for (const structure of structures) {
+      const building = new THREE.Group()
+      const x = structure.x
+      const z = structure.y
+      const shellMaterial = new THREE.MeshStandardMaterial({ color: structure.color, roughness: 0.86 })
+      const trimMaterial = new THREE.MeshStandardMaterial({ color: '#596963', roughness: 0.76 })
+      const roofMaterial = new THREE.MeshStandardMaterial({ color: structure.kind === 'receiver' ? '#536c67' : '#69746a', roughness: 0.82 })
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(structure.width + 0.8, 0.45, structure.depth + 0.8), new THREE.MeshStandardMaterial({ color: '#6f776b', roughness: 1 }))
+      plinth.position.set(x, 0.22, z)
+      plinth.receiveShadow = true
+      const shell = new THREE.Mesh(new THREE.BoxGeometry(structure.width, structure.height, structure.depth), shellMaterial)
+      shell.position.set(x, structure.height / 2 + 0.45, z)
+      shell.castShadow = true
+      shell.receiveShadow = true
+      const roofGeometry = structure.kind === 'house'
+        ? new THREE.ConeGeometry(Math.max(structure.width, structure.depth) * 0.72, 1.1, 4)
+        : new THREE.BoxGeometry(structure.width + 0.7, 0.42, structure.depth + 0.7)
+      const roof = new THREE.Mesh(roofGeometry, roofMaterial)
+      roof.position.set(x, structure.kind === 'receiver' ? 9.29 : structure.height + (structure.kind === 'house' ? 0.85 : 0.68), z)
+      if (structure.kind === 'house') roof.rotation.y = Math.PI / 4
+      roof.castShadow = true
+      building.add(plinth, shell, roof)
+
+      const frontZ = z - structure.depth / 2 - 0.08
+      const windowMaterial = new THREE.MeshStandardMaterial({ color: '#a9c5c2', emissive: '#314b4a', emissiveIntensity: 0.18, metalness: 0.2, roughness: 0.38 })
+      const windowFrame = new THREE.MeshStandardMaterial({ color: '#485b56', roughness: 0.8 })
+      const windowCount = structure.kind === 'tower' ? 3 : structure.kind === 'house' ? 2 : 4
+      const windowWidth = structure.kind === 'tower' ? 1.35 : structure.kind === 'house' ? 1.1 : 1.55
+      const windowHeight = structure.kind === 'tower' ? 1.2 : structure.kind === 'house' ? 0.82 : 1.05
+      const windowRows = structure.kind === 'tower' ? Math.max(3, Math.floor(structure.height / 3.2)) : structure.kind === 'house' ? 1 : 2
+      for (let row = 0; row < windowRows; row += 1) {
+        const height = structure.kind === 'tower' ? 2.2 + row * 3.1 : structure.kind === 'house' ? 1.85 : 2.1 + row * 2.25
+        for (let column = 0; column < windowCount; column += 1) {
+          const offset = (column - (windowCount - 1) / 2) * (structure.width / (windowCount + 0.5))
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(windowWidth + 0.18, windowHeight + 0.18, 0.12), windowFrame)
+          frame.position.set(x + offset, height, frontZ)
+          const pane = new THREE.Mesh(new THREE.BoxGeometry(windowWidth, windowHeight, 0.14), windowMaterial)
+          pane.position.set(x + offset, height, frontZ - 0.08)
+          building.add(frame, pane)
+        }
+      }
+
+      const doorWidth = structure.kind === 'receiver' ? 4.5 : structure.kind === 'warehouse' ? 4 : 2.2
+      const doorHeight = structure.kind === 'tower' ? 3 : structure.kind === 'house' ? 2.2 : 3.8
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(doorWidth + 0.45, doorHeight + 0.32, 0.22), trimMaterial)
+      doorFrame.position.set(x, doorHeight / 2 + 0.5, frontZ - 0.11)
+      const door = new THREE.Mesh(new THREE.BoxGeometry(doorWidth, doorHeight, 0.2), new THREE.MeshStandardMaterial({ color: structure.kind === 'receiver' ? '#d9a85d' : '#4b5c55', roughness: 0.75 }))
+      door.position.set(x, doorHeight / 2 + 0.5, frontZ - 0.25)
+      building.add(doorFrame, door)
+      if (structure.kind !== 'tower') {
+        for (let stripe = 0; stripe < 5; stripe += 1) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(doorWidth - 0.18, 0.035, 0.04), new THREE.MeshStandardMaterial({ color: '#bec5b5', roughness: 0.82 }))
+          slat.position.set(x, 0.9 + stripe * 0.55, frontZ - 0.37)
+          building.add(slat)
+        }
+      }
+
+      for (const ventOffset of [-structure.width * 0.29, structure.width * 0.29]) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.9), trimMaterial)
+        vent.position.set(x + ventOffset, structure.height + 1.2, z + structure.depth * 0.2)
+        vent.castShadow = true
+        building.add(vent)
+      }
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(Math.min(structure.width - 1, 9), 0.85, 0.18), new THREE.MeshStandardMaterial({ color: structure.kind === 'receiver' ? '#d4a654' : '#52645b', roughness: 0.7 }))
+      sign.position.set(x, structure.height - 0.85, frontZ - 0.15)
+      building.add(sign)
+      if (structure.kind === 'tower') {
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 5, 8), new THREE.MeshStandardMaterial({ color: '#d8b15f', metalness: 0.35 }))
+        mast.position.set(x, structure.height + 3.1, z)
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshStandardMaterial({ color: '#df6a56', emissive: '#7d281f', emissiveIntensity: 0.6 }))
+        beacon.position.set(x, structure.height + 5.7, z)
+        building.add(mast, beacon)
+      }
+      const buildingLabel = this.createLabel(structure.name, '#314b43', '#e7dfc8', 13)
+      buildingLabel.scale.set(Math.min(16, Math.max(10, structure.width * 0.82)), 2.8, 1)
+      buildingLabel.position.set(x, structure.height + (structure.kind === 'house' ? 1.8 : 2.55), frontZ - 0.6)
+      building.add(buildingLabel)
+      this.scene.add(building)
+    }
+  }
+
+  private createRoute(): void {
+    this.scene.add(this.routeVisuals)
+    const points = this.routeWorld.map((point) => point.clone().add(new THREE.Vector3(0, 0.04, 0)))
+    const routeCurve = new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.25)
+    const path = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(routeCurve.getPoints(240)),
+      new THREE.LineBasicMaterial({ color: '#e9b65e', transparent: true, opacity: 0.95 }),
+    )
+    this.routeVisuals.add(path)
+
+    const deliveryPoints = deliveryApproach.map((point) => worldPosition(point).add(new THREE.Vector3(0, 0.08, 0)))
+    const deliveryCurve = new THREE.CatmullRomCurve3(deliveryPoints, false, 'centripetal', 0.28)
+    const deliveryPath = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(deliveryCurve.getPoints(160)),
+      new THREE.LineDashedMaterial({ color: '#58a99a', dashSize: 1.1, gapSize: 0.55, transparent: true, opacity: 0.9 }),
+    )
+    deliveryPath.computeLineDistances()
+    this.routeVisuals.add(deliveryPath)
+
+    const groundTrack = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(this.routeWorld.map((point) => new THREE.Vector3(point.x, 0.04, point.z))),
+      new THREE.LineDashedMaterial({ color: '#edf2d8', dashSize: 0.7, gapSize: 0.55, transparent: true, opacity: 0.56 }),
+    )
+    groundTrack.computeLineDistances()
+    this.routeVisuals.add(groundTrack)
+
+    if (!this.baseRouteCreated) {
+      const basePad = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.4, 4.4, 0.3, 48),
+      new THREE.MeshStandardMaterial({ color: '#33443f', roughness: 0.82 }),
+      )
+      basePad.position.set(0, 0.05, 0)
+      basePad.receiveShadow = true
+      basePad.castShadow = true
+      this.scene.add(basePad)
+      const helipadRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.2, 0.11, 8, 48),
+      new THREE.MeshStandardMaterial({ color: '#e8d9af', emissive: '#6f674e', emissiveIntensity: 0.2 }),
+      )
+      helipadRing.rotation.x = Math.PI / 2
+      helipadRing.position.set(0, 0.25, 0)
+      this.scene.add(helipadRing)
+      const hMark = new THREE.Group()
+      const markMaterial = new THREE.MeshStandardMaterial({ color: '#e8d9af' })
+      const markOne = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 1.6), markMaterial)
+      markOne.position.x = -0.75
+      const markTwo = markOne.clone()
+      markTwo.position.x = 0.75
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 0.28), markMaterial)
+      hMark.add(markOne, markTwo, cross)
+      hMark.position.set(0, 0.3, 0)
+      this.scene.add(hMark)
+      this.baseRouteCreated = true
+    }
+
+    route.slice(1).forEach((point) => {
+      const p = worldPosition(point)
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.82, 0.075, 8, 28),
+        new THREE.MeshStandardMaterial({ color: '#f1d389', emissive: '#725333', emissiveIntensity: 0.18 }),
+      )
+      ring.rotation.x = Math.PI / 2
+      ring.position.copy(p)
+      const node = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), new THREE.MeshStandardMaterial({ color: '#f2d794', emissive: '#80653a', emissiveIntensity: 0.28 }))
+      node.position.copy(p)
+      const groundPoint = new THREE.Vector3(p.x, 0.12, p.z)
+      const tether = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([groundPoint, p]),
+        new THREE.LineDashedMaterial({ color: '#f4ecd3', dashSize: 0.55, gapSize: 0.36, transparent: true, opacity: 0.72 }),
+      )
+      tether.computeLineDistances()
+      const groundPin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.18, 12), new THREE.MeshStandardMaterial({ color: '#dca95e' }))
+      groundPin.position.copy(groundPoint)
+      this.routeVisuals.add(ring, node, tether, groundPin)
+    })
+
+    deliveryApproach.slice(6).forEach((point) => {
+      const aerial = worldPosition(point)
+      const groundPoint = new THREE.Vector3(aerial.x, 0.14, aerial.z)
+      const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), new THREE.MeshStandardMaterial({ color: '#78c6b3', emissive: '#285e54', emissiveIntensity: 0.28 }))
+      node.position.copy(aerial)
+      const tether = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([groundPoint, aerial]),
+        new THREE.LineDashedMaterial({ color: '#b8e4d7', dashSize: 0.48, gapSize: 0.35, transparent: true, opacity: 0.8 }),
+      )
+      tether.computeLineDistances()
+      const groundNode = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.43, 20), new THREE.MeshBasicMaterial({ color: '#73c7b1', side: THREE.DoubleSide }))
+      groundNode.rotation.x = -Math.PI / 2
+      groundNode.position.copy(groundPoint)
+      this.routeVisuals.add(node, tether, groundNode)
+    })
+
+    for (const [index, point] of this.checkpointWorld.entries()) {
+      const marker = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.9, 0.9, 0.18, 24),
+        new THREE.MeshStandardMaterial({ color: '#6ea7a0', emissive: '#244c48', emissiveIntensity: 0.18 }),
+      )
+      marker.position.set(point.x, 0.08, point.z)
+      marker.receiveShadow = true
+      this.routeVisuals.add(marker)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.075, 8, 32), new THREE.MeshBasicMaterial({ color: '#a8dbca' }))
+      ring.rotation.x = Math.PI / 2
+      ring.position.set(point.x, 0.18, point.z)
+      this.routeVisuals.add(ring)
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.3, 8), new THREE.MeshStandardMaterial({ color: '#d9e8d2' }))
+      post.position.set(point.x, 1.3, point.z)
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.45, 0.05), new THREE.MeshStandardMaterial({ color: index === 0 ? '#6cb4a7' : '#e3b759' }))
+      flag.position.set(point.x + 0.35, 2.05, point.z)
+      this.routeVisuals.add(post, flag)
+    }
+
+    const delivery = worldPosition(deliveryPoint)
+    const deliveryPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.2, 4.5, 0.24, 40),
+      new THREE.MeshStandardMaterial({ color: '#536d65', roughness: 0.85 }),
+    )
+    deliveryPad.position.set(delivery.x, 9.38, delivery.z)
+    deliveryPad.receiveShadow = true
+    deliveryPad.castShadow = true
+    const deliveryRing = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.14, 8, 48), new THREE.MeshStandardMaterial({ color: '#e3b65e', emissive: '#6f582d', emissiveIntensity: 0.26 }))
+    deliveryRing.rotation.x = Math.PI / 2
+    deliveryRing.position.set(delivery.x, 9.68, delivery.z)
+    const deliveryCross = new THREE.Group()
+    const crossMaterial = new THREE.MeshStandardMaterial({ color: '#e6ead7' })
+    const crossA = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 2.4), crossMaterial)
+    crossA.position.x = -0.75
+    const crossB = crossA.clone()
+    crossB.position.x = 0.75
+    const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 0.3), crossMaterial)
+    deliveryCross.add(crossA, crossB, crossBar)
+    deliveryCross.position.set(delivery.x, 9.72, delivery.z)
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 4), new THREE.MeshStandardMaterial({ color: '#aeb8a4', roughness: 0.95 }))
+    apron.position.set(delivery.x, 9.58, delivery.z + 4.5)
+    this.routeVisuals.add(deliveryPad, deliveryRing, deliveryCross, apron)
+    const deliveryLabel = this.createLabel('PLATAFORMA DE ENTREGA', '#28483f', '#f4e3b7', 14)
+    deliveryLabel.scale.set(16, 2.8, 1)
+    deliveryLabel.position.set(delivery.x, 12.2, delivery.z - 1.2)
+    this.routeVisuals.add(deliveryLabel)
+
+    const emergencyMarker = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 1.4, 0.12, 32),
+      new THREE.MeshStandardMaterial({ color: '#bd6c54', emissive: '#6c3226', emissiveIntensity: 0.24 }),
+    )
+    emergencyMarker.position.set(this.emergencyWorld.x, 0.07, this.emergencyWorld.z)
+    const emergencyRing = new THREE.Mesh(new THREE.TorusGeometry(2, 0.08, 8, 32), new THREE.MeshBasicMaterial({ color: '#ecaa79' }))
+    emergencyRing.rotation.x = Math.PI / 2
+    emergencyRing.position.set(this.emergencyWorld.x, 0.16, this.emergencyWorld.z)
+    this.routeVisuals.add(emergencyMarker, emergencyRing)
+  }
+
+  private clearRouteVisuals(): void {
+    this.routeVisuals.traverse((object) => {
+      const renderable = object as THREE.Mesh | THREE.Line | THREE.Sprite
+      if ('geometry' in renderable) renderable.geometry.dispose()
+      if ('material' in renderable) {
+        const materials = Array.isArray(renderable.material) ? renderable.material : [renderable.material]
+        for (const material of materials) {
+          const texturedMaterial = material as THREE.Material & { map?: THREE.Texture }
+          texturedMaterial.map?.dispose()
+          material.dispose()
+        }
+      }
+    })
+    this.routeVisuals.clear()
+  }
+
+  private createDrone(color: string, scale = 1): THREE.Group {
+    const group = new THREE.Group()
+    group.scale.setScalar(scale)
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.32, 0.9), new THREE.MeshStandardMaterial({ color, metalness: 0.12, roughness: 0.42 }))
+    body.castShadow = true
+    group.add(body)
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.55, 16), new THREE.MeshStandardMaterial({ color: '#f4e3bd' }))
+    nose.rotation.x = -Math.PI / 2
+    nose.position.set(0, -0.02, -0.62)
+    group.add(nose)
+
+    const armMaterial = new THREE.MeshStandardMaterial({ color: '#303a36', metalness: 0.3, roughness: 0.5 })
+    const rotorMaterial = new THREE.MeshStandardMaterial({ color: '#26332f', metalness: 0.2, roughness: 0.45 })
+    const rotorPositions = [[-1.6, 0, -1.25], [1.6, 0, -1.25], [-1.6, 0, 1.25], [1.6, 0, 1.25]]
+    for (const [x, y, z] of rotorPositions) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2, 0.12, 0.15), armMaterial)
+      arm.position.set(x / 2, y, z / 2)
+      arm.rotation.y = Math.atan2(z, x)
+      group.add(arm)
+      const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.22, 12), rotorMaterial)
+      motor.position.set(x, 0.1, z)
+      group.add(motor)
+      const rotor = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.035, 0.14), new THREE.MeshStandardMaterial({ color: '#f1d49b', transparent: true, opacity: 0.75 }))
+      rotor.position.set(x, 0.25, z)
+      rotor.castShadow = true
+      group.add(rotor)
+      if (scale === 1) this.rotors.push(rotor)
+    }
+    if (scale === 1) {
+      const sensorRange = new THREE.Mesh(
+        new THREE.SphereGeometry(6.5, 24, 16),
+        new THREE.MeshBasicMaterial({ color: '#78c6b3', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.BackSide }),
+      )
+      sensorRange.name = 'proximity-sensor-range'
+      sensorRange.renderOrder = 1
+      group.add(sensorRange)
+      this.cargoPackage = this.createPackage()
+      this.cargoPackage.position.set(0, -0.37, 0)
+      this.cargoPackage.visible = this.deliveryMission
+      group.add(this.cargoPackage)
+    }
+    return group
+  }
+
+  private createPackage(): THREE.Group {
+    const packageGroup = new THREE.Group()
+    packageGroup.name = 'payload'
+    const carton = new THREE.MeshStandardMaterial({ color: '#b98252', roughness: 0.92 })
+    const tape = new THREE.MeshStandardMaterial({ color: '#e5cc91', roughness: 0.78 })
+    const labelMaterial = new THREE.MeshStandardMaterial({ color: '#f0ead8', roughness: 0.75 })
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.5, 0.64), carton)
+    box.castShadow = true
+    box.receiveShadow = true
+    packageGroup.add(box)
+    const strapAcross = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.515, 0.66), tape)
+    packageGroup.add(strapAcross)
+    const strapLengthwise = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.515, 0.13), tape)
+    packageGroup.add(strapLengthwise)
+    const label = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.018, 0.2), labelMaterial)
+    label.position.set(0.18, 0.26, 0.15)
+    packageGroup.add(label)
+    const routeMark = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.12), new THREE.MeshStandardMaterial({ color: '#416d60', roughness: 0.8 }))
+    routeMark.position.set(0.18, 0.272, 0.15)
+    packageGroup.add(routeMark)
+    const sling = new THREE.Group()
+    const slingMaterial = new THREE.MeshStandardMaterial({ color: '#374f49', roughness: 0.7 })
+    for (const x of [-0.2, 0.2]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.3, 0.06), slingMaterial)
+      strap.position.set(x, 0.31, 0)
+      sling.add(strap)
+    }
+    const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.055, 0.07), slingMaterial)
+    crossbar.position.y = 0.45
+    sling.add(crossbar)
+    packageGroup.add(sling)
+    return packageGroup
+  }
+
+  private async depositPackage(): Promise<void> {
+    if (!this.cargoPackage || this.cargoPackage.parent !== this.drone) throw new Error('No hay un paquete sujeto al dron')
+    const horizontalDistance = Math.hypot(this.drone.position.x - deliveryPoint.x, this.drone.position.z - deliveryPoint.y)
+    if (horizontalDistance > 1.75 || Math.abs(this.drone.position.y - DELIVERY_HOVER_ALTITUDE) > 0.6) {
+      throw new Error('La liberacion requiere estar sobre la plataforma del techo')
+    }
+    const packageGroup = this.cargoPackage
+    this.drone.remove(packageGroup)
+    this.scene.add(packageGroup)
+    packageGroup.position.set(deliveryPoint.x, 9.75, deliveryPoint.y)
+    packageGroup.rotation.set(0, 0, 0)
+    packageGroup.scale.setScalar(1)
+    packageGroup.visible = true
+    packageGroup.name = 'delivered-payload'
+    this.deliveredPackage = packageGroup
+    this.payloadReleased = true
+    this.currentMode = 'PAQUETE DEPOSITADO'
+  }
+
+  private animate = (): void => {
+    if (!this.running) return
+    const now = performance.now()
+    const delta = Math.min((now - this.lastFrameAt) / 1000, 0.05)
+    this.lastFrameAt = now
+    const simulationDelta = this.paused ? 0 : delta * this.speedMultiplier
+    if (!this.paused && this.target) this.advanceFlight(simulationDelta)
+    if (!this.paused) this.updateTrafficVehicles(simulationDelta)
+    if (!this.paused && simulationDelta > 0) {
+      this.updateSensing(simulationDelta)
+      this.checkLastResort()
+    }
+    // El intruso permanece inmovil como obstaculo fijo sobre la ruta.
+    if (!this.paused) this.propellerAngle += delta * (this.motorsArmed ? 38 : 5)
+    for (const [index, rotor] of this.rotors.entries()) rotor.rotation.y = this.propellerAngle * (index % 2 ? 1 : -1)
+    this.updateCamera()
+    this.controls.update()
+    this.renderer.render(this.scene, this.camera)
+    if (performance.now() - this.lastSnapshotAt > 120) {
+      this.lastSnapshotAt = performance.now()
+      this.onUpdate(this.snapshot())
+    }
+    requestAnimationFrame(this.animate)
+  }
+
+  private advanceFlight(delta: number): void {
+    if (!this.target) return
+    if ((this.currentMode === 'PATRULLA' || this.currentMode === 'NAVEGACION' || this.currentMode === 'RETORNO A BASE')
+      && this.intruder.visible
+      && this.readObstacleDistance() <= OBSTACLE_DETECTION_DISTANCE
+      && !this.resumeTarget) {
+      this.resumeTarget = this.target.clone()
+      this.resumeMode = this.currentMode
+      this.target = null
+      this.currentMode = 'PREPARACION DE EVASION'
+      this.speed = EVASION_APPROACH_SPEED
+      window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Intruso dentro del rango de 6.5 m; velocidad reducida para maniobrar' }))
+      if (this.targetResolver) {
+        this.targetResolver()
+        this.targetResolver = null
+      }
+      return
+    }
+    if (this.currentMode === 'NAVEGACION' && (
+      this.faults.has('proximity') || (this.deliveryMission && this.battery < BATTERY_CRITICAL_PERCENT)
+    )) {
+      this.target = null
+      this.currentMode = 'RUTA SUSPENDIDA'
+      this.speed = 0
+      this.targetResolver?.()
+      this.targetResolver = null
+      return
+    }
+    const previous = this.drone.position.clone()
+    const distance = this.drone.position.distanceTo(this.target)
+    const flightSpeed = this.avoidingIntruder
+      ? EVASION_SPEED
+      : this.resumeTarget
+        ? EVASION_APPROACH_SPEED
+        : (this.motorsArmed ? 6.4 : 4.2)
+    const step = Math.min(distance, Math.max(0.04, delta * flightSpeed))
+    this.drone.position.lerp(this.target, distance > 0 ? step / distance : 1)
+    const direction = this.target.clone().sub(previous).normalize()
+    if (direction.lengthSq() > 0) {
+      this.drone.rotation.y = Math.atan2(direction.x, direction.z)
+      this.drone.rotation.z = THREE.MathUtils.clamp(-direction.y * 0.16, -0.22, 0.22)
+      this.drone.rotation.x = THREE.MathUtils.clamp(direction.x * 0.045, -0.14, 0.14)
+    }
+    const travelled = previous.distanceTo(this.drone.position)
+    this.speed = delta > 0 ? travelled / delta : 0
+    if (travelled > 0 && this.airborne) {
+      const energyFactor = this.avoidingIntruder ? EVASION_BATTERY_FACTOR : 1
+      this.battery = Math.max(0, this.battery - travelled * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance * energyFactor)
+    }
+    this.cellVoltage = 3.3 + this.battery * 0.009
+    this.temperature = Math.min(54, 24 + (100 - this.battery) * 0.18 + (this.motorsArmed ? 1.5 : 0))
+    this.lastFramePosition.copy(this.drone.position)
+    if (distance <= step + 0.015) {
+      this.drone.position.copy(this.target)
+      this.target = null
+      this.speed = 0
+      this.targetResolver?.()
+      this.targetResolver = null
+    }
+  }
+
+  private updateCamera(): void {
+    if (!this.follow) return
+    if (!this.lastFollowPosition) {
+      this.lastFollowPosition = this.drone.position.clone()
+      return
+    }
+    const movement = this.drone.position.clone().sub(this.lastFollowPosition)
+    this.camera.position.add(movement)
+    this.controls.target.add(movement)
+    this.lastFollowPosition.copy(this.drone.position)
+  }
+
+  private resize(): void {
+    const width = Math.max(1, this.container.clientWidth)
+    const height = Math.max(1, this.container.clientHeight)
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+    this.renderer.setSize(width, height)
+  }
+
+  private snapshot(): FlightSnapshot {
+    return {
+      x: this.drone.position.x,
+      y: this.drone.position.z,
+      altitude: this.drone.position.y,
+      yaw: THREE.MathUtils.radToDeg(this.drone.rotation.y),
+      pitch: THREE.MathUtils.radToDeg(this.drone.rotation.x),
+      roll: THREE.MathUtils.radToDeg(this.drone.rotation.z),
+      speed: this.speed,
+      battery: this.battery,
+      cellVoltage: this.cellVoltage,
+      temperature: this.temperature,
+      obstacleDistance: this.readObstacleDistance(),
+      sensorValid: this.sensoresValidos(),
+      motorsArmed: this.motorsArmed,
+      airborne: this.airborne,
+      mode: this.currentMode,
+      waypoint: this.waypoint,
+      waypointCount: route.length - 1,
+      payloadReleased: this.payloadReleased,
+      routeName: activeRouteName,
+    }
+  }
+
+  isAirborne(): boolean {
+    return this.airborne
+  }
+
+  hasDeliveredPackage(): boolean {
+    return this.payloadReleased
+  }
+
+  private findRoutePointAhead(path: THREE.Vector3[], distanceAhead: number): { point: THREE.Vector3; index: number } {
+    if (path.length === 0) return { point: this.drone.position.clone(), index: 0 }
+    let bestIndex = 0
+    let bestT = 0
+    let bestDistance = Number.POSITIVE_INFINITY
+    for (let index = 0; index < path.length - 1; index += 1) {
+      const start = path[index]
+      const segment = path[index + 1].clone().sub(start)
+      const lengthSquared = segment.lengthSq()
+      const t = lengthSquared > 0
+        ? THREE.MathUtils.clamp(segment.dot(this.drone.position.clone().sub(start)) / lengthSquared, 0, 1)
+        : 0
+      const projected = start.clone().addScaledVector(segment, t)
+      const distance = projected.distanceTo(this.drone.position)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        bestIndex = index
+        bestT = t
+      }
+    }
+    let remaining = distanceAhead
+    let position = path[bestIndex].clone().lerp(path[bestIndex + 1], bestT)
+    for (let index = bestIndex; index < path.length - 1; index += 1) {
+      const next = path[index + 1]
+      const segment = next.clone().sub(position)
+      const segmentDistance = segment.length()
+      if (segmentDistance >= remaining) return { point: position.clone().addScaledVector(segment.normalize(), remaining), index }
+      remaining -= segmentDistance
+      position.copy(next)
+    }
+    return { point: path[path.length - 1].clone(), index: Math.max(0, path.length - 2) }
+  }
+
+  private actualObstacleDistance(): number {
+    return this.intruder.visible
+      ? Math.max(0, this.drone.position.distanceTo(this.intruder.position) - 0.55)
+      : 35
+  }
+
+  private sensoresValidos(): boolean {
+    return !this.faults.has('proximity')
+  }
+
+  private readObstacleDistance(): number {
+    if (!this.sensoresValidos()) return this.lastValidDistance
+    const distance = this.actualObstacleDistance()
+    this.lastValidDistance = distance
+    return distance
+  }
+
+  private updateSensing(delta: number): void {
+    this.simClock += delta
+    if (this.airborne) this.battery = Math.max(0, this.battery - HOVER_DRAIN_PERCENT_PER_SECOND * delta)
+    const close = this.actualObstacleDistance() < OBSTACLE_SAFETY_DISTANCE
+    this.obstacleCloseReads = close ? this.obstacleCloseReads + 1 : 0
+    const adverse = this.battery < BATTERY_CRITICAL_PERCENT || !this.sensoresValidos() || close
+    if (!adverse) this.adverseSince = null
+    else if (this.adverseSince === null) this.adverseSince = this.simClock
+  }
+
+  private checkLastResort(): void {
+    if (!this.airborne || this.battery > ULTIMO_RECURSO_PCT) return
+    if (this.currentMode === 'ATERRIZAJE DE EMERGENCIA EN SITIO') return
+    this.cancelCurrentMove()
+    this.drone.position.y = 0.8
+    this.speed = 0
+    this.airborne = false
+    this.motorsArmed = false
+    this.currentMode = 'ATERRIZAJE DE EMERGENCIA EN SITIO'
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ATERRIZAJE DE EMERGENCIA EN SITIO' }))
+  }
+
+  private isInsideStructure(point: THREE.Vector3, structure: Structure, margin: number): boolean {
+    return Math.abs(point.x - structure.x) <= structure.width / 2 + margin
+      && Math.abs(point.z - structure.y) <= structure.depth / 2 + margin
+      && point.y >= -margin
+      && point.y <= structure.height + 0.9 + margin
+  }
+
+  private evasionPathBlocker(start: THREE.Vector3, destination: THREE.Vector3): string | null {
+    if (destination.y > MAX_OPERATIONAL_ALTITUDE || destination.y < 0.8) return 'limite vertical'
+    const safetyMargin = 2.5
+    const actualMargin = 0
+    const steps = Math.max(2, Math.ceil(start.distanceTo(destination)))
+    for (const structure of structures) {
+      const startInsideSafetyMargin = this.isInsideStructure(start, structure, safetyMargin)
+      for (let step = 1; step <= steps; step += 1) {
+        const point = start.clone().lerp(destination, step / steps)
+        if (point.y < 0.8 || point.y > MAX_OPERATIONAL_ALTITUDE) return 'limite vertical'
+        if (this.isInsideStructure(point, structure, actualMargin)) return `volumen de ${structure.name}`
+        if (!startInsideSafetyMargin && this.isInsideStructure(point, structure, safetyMargin)) return `margen de ${structure.name}`
+        if (this.intruder.visible && point.distanceTo(this.intruder.position) < OBSTACLE_SAFETY_DISTANCE + 0.55) return 'separacion del intruso'
+      }
+      if (this.isInsideStructure(destination, structure, safetyMargin)) return `margen de ${structure.name}`
+    }
+    return null
+  }
+
+  private advanceRouteIndexPastIntruder(): void {
+    if (!this.intruder.visible || this.routeWorld.length < 2) return
+    let nearestSegment = Math.max(0, this.routeIndex - 1)
+    let nearestDistance = Number.POSITIVE_INFINITY
+    for (let index = nearestSegment; index < this.routeWorld.length - 1; index += 1) {
+      const start = this.routeWorld[index]
+      const segment = this.routeWorld[index + 1].clone().sub(start)
+      const t = segment.lengthSq() > 0
+        ? THREE.MathUtils.clamp(segment.dot(this.intruder.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
+        : 0
+      const projected = start.clone().addScaledVector(segment, t)
+      const distance = projected.distanceTo(this.intruder.position)
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestSegment = index
+      }
+    }
+    let nextIndex = Math.max(this.routeIndex, nearestSegment + 1)
+    while (nextIndex < this.routeWorld.length - 1 && this.routeWorld[nextIndex].distanceTo(this.intruder.position) < 6) {
+      nextIndex += 1
+    }
+    this.routeIndex = nextIndex
+    this.waypoint = Math.max(this.waypoint, this.routeIndex - 1)
+  }
+
+  private advanceDeliveryApproachPastIntruder(routeDirection: THREE.Vector3): void {
+    if (!this.intruder.visible) return
+    const remaining = deliveryApproach.slice(this.deliveryApproachIndex).map(worldPosition)
+    const path = [this.drone.position.clone(), ...remaining]
+    if (path.length < 2) return
+    let nearestSegment = 0
+    let nearestDistance = Number.POSITIVE_INFINITY
+    for (let index = 0; index < path.length - 1; index += 1) {
+      const start = path[index]
+      const segment = path[index + 1].clone().sub(start)
+      const t = segment.lengthSq() > 0
+        ? THREE.MathUtils.clamp(segment.dot(this.intruder.position.clone().sub(start)) / segment.lengthSq(), 0, 1)
+        : 0
+      const projected = start.clone().addScaledVector(segment, t)
+      const distance = projected.distanceTo(this.intruder.position)
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestSegment = index
+      }
+    }
+    let nextIndex = this.deliveryApproachIndex + nearestSegment
+    while (nextIndex < deliveryApproach.length) {
+      const waypoint = worldPosition(deliveryApproach[nextIndex])
+      const relativePosition = waypoint.clone().sub(this.intruder.position)
+      if (relativePosition.dot(routeDirection) >= 6 && relativePosition.length() >= 6) break
+      nextIndex += 1
+    }
+    this.deliveryApproachIndex = Math.min(nextIndex, deliveryApproach.length)
+  }
+
+  private advanceDeliveryReturnPastIntruder(routeDirection: THREE.Vector3): void {
+    if (!this.intruder.visible) return
+    while (this.deliveryReturnIndex < deliveryReturnRoute.length) {
+      const waypoint = worldPosition(deliveryReturnRoute[this.deliveryReturnIndex])
+      const relativePosition = waypoint.clone().sub(this.intruder.position)
+      if (relativePosition.dot(routeDirection) >= 6 && relativePosition.length() >= 6) break
+      this.deliveryReturnIndex += 1
+    }
+  }
+
+  private hasClearedIntruder(routeDirection: THREE.Vector3): boolean {
+    if (!this.intruder.visible) return true
+    if (this.readObstacleDistance() < OBSTACLE_SAFETY_DISTANCE) return false
+    const relativePosition = this.drone.position.clone().sub(this.intruder.position)
+    return relativePosition.dot(routeDirection) >= 2.5
+      || Math.abs(relativePosition.y) >= OBSTACLE_SAFETY_DISTANCE + 0.55
+  }
+
+  private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
+    if (point.z > MAX_OPERATIONAL_ALTITUDE) {
+      throw new Error(`Objetivo sobre el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
+    }
+    const generation = this.navigationGeneration
+    this.currentMode = mode
+    this.airborne = true
+    this.target = worldPosition(point)
+    await new Promise<void>((resolve) => {
+      this.targetResolver = resolve
+    })
+    if (generation !== this.navigationGeneration) throw new Error('Movimiento cancelado por una nueva orden de seguridad')
+  }
+
+  private cancelCurrentMove(): void {
+    this.navigationGeneration += 1
+    this.target = null
+    this.resumeTarget = null
+    this.resumeMode = null
+    this.avoidingIntruder = false
+    this.evasionAttempts = 0
+    this.speed = 0
+    this.targetResolver?.()
+    this.targetResolver = null
+  }
+
+  private measureLoopDistance(points: THREE.Vector3[]): number {
+    let distance = 0
+    for (let index = 1; index < points.length; index += 1) distance += points[index - 1].distanceTo(points[index])
+    if (points.length > 1) distance += points.at(-1)!.distanceTo(points[0])
+    return Math.max(distance, 1)
+  }
+
+  private distanceAlongPath(path: Point[]): number {
+    if (path.length === 0) return 0
+    let distance = this.drone.position.distanceTo(worldPosition(path[0]))
+    for (let index = 1; index < path.length; index += 1) {
+      distance += worldPosition(path[index - 1]).distanceTo(worldPosition(path[index]))
+    }
+    return distance
+  }
+
+  private baseReturnEnergyRequired(): number {
+    return this.distanceAlongPath(this.returnPathToBase()) * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance + BATTERY_RETURN_MARGIN
+  }
+
+  private returnPathToBase(): Point[] {
+    if (this.deliveryMission && this.payloadReleased) return deliveryReturnRoute
+    let nearestIndex = 1
+    let nearestDistance = Number.POSITIVE_INFINITY
+    for (let index = 1; index < this.routeWorld.length; index += 1) {
+      const distance = this.drone.position.distanceTo(this.routeWorld[index])
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestIndex = index
+      }
+    }
+    if (nearestIndex >= route.length - 2) return [baseLandingPoint]
+    return [...route.slice(1, nearestIndex + 1).reverse(), baseLandingPoint]
+  }
+
+  async tick(): Promise<void> {
+    while (this.paused) await new Promise((resolve) => window.setTimeout(resolve, 80))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  }
+
+  async invoke(name: string, args: RuntimeValue[]): Promise<RuntimeValue | void> {
+    const state = this.snapshot()
+    switch (name) {
+      case 'armar_motores':
+        if (state.battery < 5) throw new Error('Bateria insuficiente para armar motores')
+        this.motorsArmed = true
+        this.currentMode = 'ARMADO'
+        return
+      case 'despegar': {
+        if (!this.motorsArmed) throw new Error('No se puede despegar con motores desarmados')
+        const altitude = args[0] as Quantity
+        if (altitude.unit !== 'm') throw new Error('La altitud de despegue requiere metros')
+        if (altitude.value > MAX_OPERATIONAL_ALTITUDE) throw new Error(`El despegue supera el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
+        await this.goTo({ x: state.x, y: state.y, z: altitude.value }, 'ASCENSO')
+        return
+      }
+      case 'mover_a': {
+        if (!this.motorsArmed) throw new Error('No se puede mover con motores desarmados')
+        const destination = pointFromValues(args)
+        // Hacia la plataforma de entrega la ultima pierna usa el hover fijo de 10.12 m porque liberar_carga
+        // exige esa altitud; altitud_objetivo solo guia la aproximacion hasta ese punto.
+        const isDeliveryDestination = this.deliveryMission && Math.hypot(destination.x - deliveryPoint.x, destination.y - deliveryPoint.y) < 8
+        const legs = isDeliveryDestination
+          ? [...deliveryApproach, { x: deliveryPoint.x, y: deliveryPoint.y, z: DELIVERY_HOVER_ALTITUDE }]
+          : (this.deliveryMission ? [...deliveryApproach, { x: deliveryPoint.x, y: deliveryPoint.y, z: DELIVERY_HOVER_ALTITUDE }] : [destination])
+        for (let index = this.deliveryApproachIndex; index < legs.length; index += 1) {
+          await this.goTo(legs[index], 'NAVEGACION')
+          if (this.resumeTarget) return
+          this.deliveryApproachIndex = index + 1
+          if (this.faults.has('proximity')) throw new Error('Sensor degradado durante la aproximacion; cancelar entrega')
+          if (this.battery < BATTERY_CRITICAL_PERCENT) throw new Error('Bateria critica durante la aproximacion; iniciar contingencia')
+        }
+        this.deliveryApproachIndex = 0
+        this.waypoint += 1
+        return
+      }
+      case 'avanzar_al_siguiente_punto': {
+        const target = route[this.routeIndex]
+        if (target) {
+          this.target = worldPosition(target)
+          this.currentMode = 'PATRULLA'
+          if (this.drone.position.distanceTo(this.target) < 0.8) {
+            this.routeIndex = Math.min(route.length - 1, this.routeIndex + 1)
+            this.waypoint = Math.max(this.waypoint, this.routeIndex - 1)
+          }
+        }
+        return
+      }
+      case 'ascenso_compensatorio': {
+        if (!this.intruder.visible || !this.resumeTarget || this.faults.has('proximity')) {
+          this.evasionSucceeded = false
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Evasion no disponible: intruso ausente o sensor invalido' }))
+          return
+        }
+        this.evasionSucceeded = false
+        const routeTarget = this.resumeTarget
+        const direction = routeTarget.clone().sub(this.drone.position).setY(0).normalize()
+        if (direction.lengthSq() === 0) direction.set(1, 0, 0)
+        const start = this.drone.position.clone()
+        const obstacleVector = this.intruder.position.clone().sub(start)
+        const forwardDistance = Math.max(9, obstacleVector.dot(direction) + 5)
+        const rightSide = new THREE.Vector3(direction.z, 0, -direction.x)
+        const leftSide = rightSide.clone().negate()
+        const sidePlans = [
+          { name: 'desvio lateral izquierdo', side: leftSide },
+          { name: 'desvio lateral derecho', side: rightSide },
+        ].map(({ name, side }) => {
+          const offset = side.clone().multiplyScalar(6.5)
+          return {
+            name,
+            points: [start.clone().add(offset), start.clone().add(offset).addScaledVector(direction, forwardDistance)],
+          }
+        })
+        const ascentAltitude = Math.min(MAX_OPERATIONAL_ALTITUDE, Math.max(start.y + 4, this.intruder.position.y + 4.1))
+        const descentAltitude = Math.max(0.8, Math.min(start.y - 4, this.intruder.position.y - 4.1))
+        const verticalPlans = [
+          { name: 'ascenso compensatorio', altitude: ascentAltitude },
+          { name: 'descenso controlado', altitude: descentAltitude },
+        ].filter(({ altitude }) => altitude > start.y + 0.2 || altitude < start.y - 0.2)
+          .map(({ name, altitude }) => ({
+            name,
+            points: [
+              new THREE.Vector3(start.x, altitude, start.z),
+              start.clone().addScaledVector(direction, forwardDistance).setY(altitude),
+            ],
+          }))
+        const plans = [...sidePlans, ...verticalPlans]
+        this.avoidingIntruder = true
+        while (this.evasionAttempts < this.evasionAttemptLimit && !this.hasClearedIntruder(direction)) {
+          const plan = plans[this.evasionAttempts]
+          if (!plan) break
+          this.evasionAttempts += 1
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Intento ${this.evasionAttempts}/${this.evasionAttemptLimit}: ${plan.name}` }))
+          let previousPoint = this.drone.position.clone()
+          let rejectionReason: string | null = null
+          for (const point of plan.points) {
+            rejectionReason = this.evasionPathBlocker(previousPoint, point)
+            if (rejectionReason) break
+            previousPoint = point
+          }
+          if (rejectionReason) {
+            window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Maniobra descartada (${rejectionReason}): ${plan.name}` }))
+            continue
+          }
+          for (const point of plan.points) {
+            await this.goTo({ x: point.x, y: point.z, z: point.y }, `EVASION / ${plan.name.toUpperCase()}`)
+          }
+        }
+        this.avoidingIntruder = false
+        if (!this.hasClearedIntruder(direction)) {
+          this.currentMode = 'EVASION AGOTADA'
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Fallo de evasión: ${this.evasionAttempts}/${this.evasionAttemptLimit} intentos sin rebasar al intruso` }))
+        } else {
+          if (this.deliveryMission && this.resumeMode === 'RETORNO A BASE') {
+            this.advanceDeliveryReturnPastIntruder(direction)
+          } else if (this.deliveryMission) {
+            this.advanceDeliveryApproachPastIntruder(direction)
+          } else {
+            this.advanceRouteIndexPastIntruder()
+          }
+          this.currentMode = 'EVASION COMPLETADA'
+          this.evasionSucceeded = true
+          this.evasionAttempts = 0
+          window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Evasion completada; ruta libre y velocidad normal recuperada' }))
+        }
+        this.resumeTarget = null
+        this.resumeMode = null
+        return
+      }
+      case 'aterrizar_seguro':
+        this.currentMode = 'ATERRIZAJE'
+        this.target = this.drone.position.clone().setY(0.8)
+        await new Promise<void>((resolve) => {
+          this.targetResolver = resolve
+        })
+        this.airborne = false
+        this.motorsArmed = false
+        this.currentMode = 'EN ESPERA'
+        return
+      case 'activar_retorno_base':
+      case 'retornar_base':
+        await this.returnToBase()
+        return
+      case 'iniciar_nuevo_ciclo':
+        await this.startNewCycle()
+        return
+      case 'desarmar_motores':
+        this.motorsArmed = false
+        if (!this.airborne) this.currentMode = 'EN ESPERA'
+        return
+      case 'leer_altitud':
+        return quantity(this.drone.position.y, 'm')
+      case 'leer_bateria':
+        return quantity(this.battery, '%')
+      case 'distancia_obstaculo':
+        return quantity(this.readObstacleDistance(), 'm')
+      case 'liberar_carga': {
+        if (this.faults.has('proximity') || this.readObstacleDistance() < OBSTACLE_SAFETY_DISTANCE) throw new Error('Carga bloqueada: proximidad insegura o lectura invalida')
+        const horizontalDistance = Math.hypot(this.drone.position.x - deliveryPoint.x, this.drone.position.z - deliveryPoint.y)
+        if (horizontalDistance > 1.75) throw new Error('La liberacion requiere estar sobre la plataforma de entrega')
+        await this.depositPackage()
+        return
+      }
+      case 'registrar_evento':
+        window.dispatchEvent(new CustomEvent('aerol-log', { detail: String(args[0]) }))
+        return
+      case 'bateria_alcanza': {
+        const target = String(args[0])
+        const safeCheckpointIndex = target === 'punto_espera' ? this.nearestReachableCheckpoint() : -1
+        if (target === 'punto_espera' && safeCheckpointIndex < 0) return false
+        const destination = target === 'base'
+          ? this.routeWorld[0]
+          : target === 'punto_espera'
+            ? this.checkpointWorld[safeCheckpointIndex]
+            : this.currentCheckpoint()
+        const estimatedPercent = target === 'base'
+          ? this.baseReturnEnergyRequired()
+          : this.energyRequired(this.drone.position.distanceTo(destination))
+        return this.battery >= estimatedPercent
+      }
+      case 'existe_punto_clave_alcanzable':
+        return this.nearestReachableCheckpoint() !== -1
+      case 'seleccionar_punto_clave':
+        this.selectedCheckpoint = this.nearestReachableCheckpoint()
+        return
+      case 'punto_clave_x': return quantity(checkpoints[this.selectedCheckpoint]?.x ?? 0, 'm')
+      case 'punto_clave_y': return quantity(checkpoints[this.selectedCheckpoint]?.y ?? 0, 'm')
+      case 'punto_clave_z': return quantity(checkpoints[this.selectedCheckpoint]?.z ?? 0, 'm')
+      case 'existe_zona_emergencia_alcanzable':
+        return this.isSafeLandingSite(emergencyZone)
+          && this.battery >= this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))
+      case 'seleccionar_zona_emergencia': return
+      case 'zona_emergencia_x': return quantity(emergencyZone.x, 'm')
+      case 'zona_emergencia_y': return quantity(emergencyZone.y, 'm')
+      case 'zona_emergencia_z': return quantity(emergencyZone.z, 'm')
+      case 'sensores_validos': return this.sensoresValidos()
+      case 'evasion_completada': return this.evasionSucceeded
+      case 'ruta_bloqueada':
+        return this.obstacleCloseReads >= ROUTE_BLOCKED_READS || this.currentMode === 'EVASION AGOTADA'
+      case 'condicion_adversa_persistente':
+        return this.adverseSince !== null && this.simClock - this.adverseSince >= ADVERSE_PERSISTENCE_SECONDS
+      case 'objetivo_alcanzable': {
+        if (this.deliveryMission) {
+          const horizontalDistance = Math.hypot(this.drone.position.x - deliveryPoint.x, this.drone.position.z - deliveryPoint.y)
+          return !this.faults.has('proximity')
+            && this.battery > BATTERY_CRITICAL_PERCENT
+            && horizontalDistance <= 1.75
+            && Math.abs(this.drone.position.y - DELIVERY_HOVER_ALTITUDE) <= 0.6
+        }
+        return !this.faults.has('proximity') && this.battery > BATTERY_CRITICAL_PERCENT
+      }
+      case 'ruta_completada': {
+        if (this.routeIndex < route.length - 1 || this.drone.position.distanceTo(this.routeWorld.at(-1)!) >= 1) return false
+        this.completedLaps += 1
+        this.routeIndex = 1
+        this.waypoint = 0
+        return true
+      }
+      case 'ir_a_punto_espera_seguro':
+        this.selectedCheckpoint = this.nearestReachableCheckpoint()
+        if (this.selectedCheckpoint < 0) throw new Error('No hay punto clave alcanzable')
+        if (!this.isSafeLandingSite(checkpoints[this.selectedCheckpoint])) throw new Error('El punto de espera no es una zona segura de aterrizaje')
+        await this.goTo(checkpoints[this.selectedCheckpoint], 'PUNTO DE ESPERA')
+        return
+      case 'ir_a_zona_segura':
+        if (!this.isSafeLandingSite(emergencyZone)) throw new Error('La zona de emergencia no es segura para aterrizar')
+        if (this.battery < this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))) {
+          throw new Error('La zona segura predefinida no es alcanzable con la reserva actual')
+        }
+        await this.goTo(emergencyZone, 'ZONA SEGURA')
+        return
+      case 'mantener_posicion_segura':
+        this.target = null
+        this.speed = 0
+        this.currentMode = 'RETENCION SEGURA'
+        this.motorsArmed = this.airborne
+        return
+      default:
+        throw new Error(`Primitiva no implementada: ${name}`)
+    }
+  }
+
+  private async returnToBase(): Promise<void> {
+    const returnPath = this.returnPathToBase()
+    const isDeliveryReturn = this.deliveryMission && this.payloadReleased
+    for (let index = isDeliveryReturn ? this.deliveryReturnIndex : 0; index < returnPath.length; index += 1) {
+      const point = returnPath[index]
+      const routeDirection = worldPosition(point).sub(this.drone.position).setY(0).normalize()
+      await this.goTo(point, 'RETORNO A BASE')
+      if (isDeliveryReturn) this.deliveryReturnIndex = index + 1
+      if (this.resumeTarget) {
+        await this.invoke('ascenso_compensatorio', [])
+        if (!this.evasionSucceeded) {
+          this.currentMode = 'EVASION AGOTADA'
+          return
+        }
+        this.advanceDeliveryReturnPastIntruder(routeDirection)
+        index = this.deliveryReturnIndex - 1
+      }
+    }
+    this.deliveryReturnIndex = 0
+    await this.goTo(baseLandingPoint, 'ATERRIZAJE EN BASE')
+    this.airborne = false
+    this.motorsArmed = false
+    this.currentMode = 'BASE'
+  }
+
+  private async startNewCycle(): Promise<void> {
+    if (this.deliveryMission && this.payloadReleased) {
+      this.payloadReleased = false
+      if (this.deliveredPackage) {
+        this.scene.remove(this.deliveredPackage)
+        this.deliveredPackage = null
+      }
+      if (!this.cargoPackage) this.cargoPackage = this.createPackage()
+      if (this.cargoPackage.parent !== this.drone) this.drone.add(this.cargoPackage)
+      this.cargoPackage.visible = true
+      this.cargoPackage.position.set(0, -0.37, 0)
+      this.cargoPackage.rotation.set(0, 0, 0)
+      this.cargoPackage.scale.setScalar(1)
+    }
+    this.motorsArmed = true
+    this.airborne = true
+    await this.goTo({ x: baseLandingPoint.x, y: baseLandingPoint.y, z: 8 }, 'NUEVO CICLO / DESPEGUE')
+    this.currentMode = 'NUEVO CICLO DE ENTREGA'
+  }
+
+  private currentCheckpoint(): THREE.Vector3 {
+    return this.checkpointWorld[this.nearestReachableCheckpoint() === -1 ? 0 : this.nearestReachableCheckpoint()]
+  }
+
+  private isSafeLandingSite(point: Point): boolean {
+    const streetClearance = 5
+    const buildingClearance = 2.5
+    if ([-29, -8, 14, 34].some((streetY) => Math.abs(point.y - streetY) < streetClearance)) return false
+    if ([7, 40, 58, 79, 101].some((streetX) => Math.abs(point.x - streetX) < streetClearance)) return false
+    return structures.every((structure) =>
+      Math.abs(point.x - structure.x) > structure.width / 2 + buildingClearance
+      || Math.abs(point.y - structure.y) > structure.depth / 2 + buildingClearance,
+    )
+  }
+
+  private nearestReachableCheckpoint(): number {
+    let bestIndex = -1
+    let bestDistance = Number.POSITIVE_INFINITY
+    this.checkpointWorld.forEach((point, index) => {
+      if (!this.isSafeLandingSite(checkpoints[index])) return
+      const distance = this.drone.position.distanceTo(point)
+      if (this.energyRequired(distance) <= this.battery && distance < bestDistance) {
+        bestDistance = distance
+        bestIndex = index
+      }
+    })
+    return bestIndex
+  }
+
+  private energyRequired(distance: number): number {
+    return distance * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance + BATTERY_RETURN_MARGIN
+  }
+
+  async abortSafely(): Promise<void> {
+    this.cancelCurrentMove()
+    const candidates = [
+      { point: route[0], position: this.routeWorld[0] },
+      ...checkpoints.map((point, index) => ({ point, position: this.checkpointWorld[index] })),
+      { point: emergencyZone, position: this.emergencyWorld },
+    ].filter(({ point, position }) =>
+      this.isSafeLandingSite(point)
+      && this.energyRequired(this.drone.position.distanceTo(position)) <= this.battery,
+    )
+    candidates.sort((left, right) => this.drone.position.distanceTo(left.position) - this.drone.position.distanceTo(right.position))
+    const destination = candidates[0]
+    if (!destination) {
+      this.airborne = true
+      this.motorsArmed = true
+      this.speed = 0
+      this.currentMode = 'RETENCION SEGURA'
+      window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Sin zona alcanzable: retencion controlada con motores armados' }))
+      return
+    }
+    await this.goTo(destination.point, 'PARADA SEGURA')
+    await this.invoke('aterrizar_seguro', [])
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Parada segura completada; motores desarmados' }))
+  }
+
+  injectFault(fault: FaultName): void {
+    if (this.faults.has(fault)) {
+      this.faults.delete(fault)
+    } else {
+      this.faults.add(fault)
+    }
+    if (fault === 'battery' && this.faults.has(fault)) this.battery = BATTERY_CRITICAL_PERCENT - 1
+    if (fault === 'intruder') {
+      this.intruder.visible = this.faults.has(fault)
+      this.evasionSucceeded = false
+      if (this.intruder.visible) this.evasionAttempts = 0
+      if (this.intruder.visible) {
+        const isDeliveryReturn = this.deliveryMission && this.currentMode === 'RETORNO A BASE'
+        const activePath = isDeliveryReturn
+          ? deliveryReturnRoute.slice(this.deliveryReturnIndex).map(worldPosition)
+          : this.deliveryMission
+            ? deliveryApproach.slice(this.deliveryApproachIndex).map(worldPosition).concat(worldPosition(deliveryPoint))
+            : this.routeWorld.slice(Math.max(0, this.routeIndex))
+        const basePath = [this.drone.position.clone(), ...activePath]
+        this.intruderRoute = basePath.length > 1 ? basePath : this.routeWorld
+        const ahead = this.findRoutePointAhead(this.intruderRoute, OBSTACLE_PLACEMENT_AHEAD)
+        this.intruder.position.copy(ahead.point)
+        this.intruderRoute = [ahead.point, ...this.intruderRoute.slice(ahead.index + 1)]
+      } else {
+        this.intruderRoute = []
+        this.evasionAttempts = 0
+      }
+    }
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: this.faults.has(fault) ? `Inyeccion activa: ${fault}` : `Inyeccion retirada: ${fault}` }))
+    this.onUpdate(this.snapshot())
+  }
+
+  reset(): void {
+    this.cancelCurrentMove()
+    this.rng.reseed(this.seed)
+    selectRandomRoutePlan(this.rng.next)
+    this.routeWorld = route.map(worldPosition)
+    this.checkpointWorld = checkpoints.map(worldPosition)
+    this.emergencyWorld = worldPosition(emergencyZone)
+    this.referenceLoopDistance = this.measureLoopDistance(this.routeWorld)
+    this.clearRouteVisuals()
+    this.createRoute()
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: `Ruta urbana seleccionada: ${activeRouteName}` }))
+    this.intruderRoute = []
+    this.avoidingIntruder = false
+    this.evasionAttempts = 0
+    this.evasionSucceeded = false
+    this.faults.clear()
+    this.intruder.visible = false
+    if (this.deliveredPackage) {
+      this.scene.remove(this.deliveredPackage)
+      this.deliveredPackage = null
+    }
+    if (this.cargoPackage) {
+      if (this.cargoPackage.parent !== this.drone) this.drone.add(this.cargoPackage)
+      this.cargoPackage.name = 'payload'
+      this.cargoPackage.position.set(0, -0.37, 0)
+      this.cargoPackage.rotation.set(0, 0, 0)
+      this.cargoPackage.scale.setScalar(1)
+      this.cargoPackage.visible = this.deliveryMission
+    }
+    this.drone.position.copy(worldPosition(baseLandingPoint))
+    this.drone.rotation.set(0, 0, 0)
+    this.routeIndex = 1
+    this.completedLaps = 0
+    this.waypoint = 0
+    this.deliveryApproachIndex = 0
+    this.deliveryReturnIndex = 0
+    this.lastValidDistance = 35
+    this.simClock = 0
+    this.obstacleCloseReads = 0
+    this.adverseSince = null
+    this.battery = 100
+    this.cellVoltage = 4.2
+    this.temperature = 24
+    this.motorsArmed = false
+    this.airborne = false
+    this.payloadReleased = false
+    this.currentMode = 'EN ESPERA'
+    this.paused = false
+    this.trafficClock = 0
+    this.trafficCars.forEach((car, index) => {
+      car.direction = index < 4 ? 1 : -1
+      car.progress = this.trafficRouteLength * (index % 4 + 0.5) / 4
+      car.speed = 0
+      car.active = true
+      car.wait = index * 1.5
+      car.group.visible = true
+      const pose = this.trafficPose(car.progress, car.direction)
+      car.group.position.copy(pose.position)
+      car.group.rotation.y = Math.atan2(pose.direction.x, pose.direction.z)
+    })
+    this.updateTrafficLights()
+    this.onUpdate(this.snapshot())
+  }
+
+  setDeliveryMission(enabled: boolean): void {
+    this.deliveryMission = enabled
+    this.deliveryApproachIndex = 0
+    this.deliveryReturnIndex = 0
+    if (this.deliveredPackage) {
+      this.scene.remove(this.deliveredPackage)
+      this.deliveredPackage = null
+    }
+    if (this.cargoPackage) {
+      if (this.cargoPackage.parent !== this.drone) this.drone.add(this.cargoPackage)
+      this.cargoPackage.name = 'payload'
+      this.cargoPackage.position.set(0, -0.37, 0)
+      this.cargoPackage.rotation.set(0, 0, 0)
+      this.cargoPackage.visible = enabled
+    }
+    this.payloadReleased = false
+    this.onUpdate(this.snapshot())
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused
+    if (!paused) this.lastFrameAt = performance.now()
+  }
+
+  setSpeedMultiplier(multiplier: 1 | 2 | 10): void {
+    this.speedMultiplier = multiplier
+  }
+
+  setSeed(seed: number): void {
+    this.seed = seed >>> 0
+    this.rng.reseed(this.seed)
+  }
+
+  setCameraFollow(enabled: boolean, mode: 'smooth' | 'close' = this.followMode): void {
+    const shouldFrameDrone = enabled && !this.follow
+    this.follow = enabled
+    this.followMode = mode
+    this.lastFollowPosition = enabled ? this.drone.position.clone() : null
+    if (shouldFrameDrone) {
+      const offset = mode === 'close'
+        ? new THREE.Vector3(8, 5.2, 9)
+        : new THREE.Vector3(28, 19, 27)
+      this.controls.target.copy(this.drone.position)
+      this.camera.position.copy(this.drone.position).add(offset)
+      this.controls.update()
+    } else if (!enabled) {
+      this.camera.position.set(72, 88, 84)
+      this.controls.target.set(50, 5, 0)
+      this.controls.update()
+    }
+  }
+
+  dispose(): void {
+    this.running = false
+    this.resizeObserver.disconnect()
+    this.controls.dispose()
+    this.renderer.dispose()
+    this.renderer.domElement.remove()
+  }
+}

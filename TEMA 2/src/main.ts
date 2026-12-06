@@ -1,0 +1,458 @@
+import './style.css'
+import { executeDsl, quantity, type DslDiagnostic, type RuntimeValue } from './dsl'
+import {
+  BATTERY_CRITICAL_PERCENT,
+  FlightWorld,
+  OBSTACLE_DETECTION_DISTANCE,
+  OBSTACLE_PLACEMENT_AHEAD,
+  OBSTACLE_SAFETY_DISTANCE,
+  type FaultName,
+  type FlightSnapshot,
+} from './world'
+
+const scenarioA = `# Escenario A - patrulla, intruso y bateria critica
+armar_motores
+despegar(altitud_crucero)
+mision_activa = verdadero
+intruso_rebasado = falso
+
+mientras mision_activa hacer
+    bateria = leer_bateria()
+    distancia = distancia_obstaculo()
+    si distancia > umbral_deteccion entonces
+        intruso_rebasado = falso
+    fin_si
+
+    si bateria < bateria_critica entonces
+        registrar_evento("Bateria critica")
+        si bateria_alcanza(base) entonces
+            activar_retorno_base()
+        sino_si existe_punto_clave_alcanzable() entonces
+            seleccionar_punto_clave()
+            mover_a(punto_clave_x(), punto_clave_y(), punto_clave_z())
+            aterrizar_seguro
+            registrar_evento("Aterrizaje controlado en punto clave")
+        sino_si existe_zona_emergencia_alcanzable() entonces
+            seleccionar_zona_emergencia()
+            mover_a(zona_emergencia_x(), zona_emergencia_y(), zona_emergencia_z())
+            aterrizar_seguro
+            registrar_evento("Aterrizaje controlado en zona de emergencia")
+        sino
+            registrar_evento("Sin destino alcanzable; mantener posicion segura")
+            mantener_posicion_segura()
+        fin_si
+        mision_activa = falso
+    sino_si no sensores_validos() entonces
+        registrar_evento("Sensor degradado; avance suspendido")
+        ir_a_punto_espera_seguro()
+        aterrizar_seguro
+        desarmar_motores()
+        mision_activa = falso
+    sino_si distancia <= umbral_deteccion y no intruso_rebasado entonces
+        registrar_evento("Intruso en trayectoria; iniciar evasion")
+        ascenso_compensatorio()
+        distancia = distancia_obstaculo()
+        si evasion_completada() y distancia >= distancia_segura y sensores_validos() entonces
+            intruso_rebasado = verdadero
+            registrar_evento("Evasion completada; reanudar ruta")
+            avanzar_al_siguiente_punto()
+        sino
+            registrar_evento("Evasion insuficiente despues del limite; dirigirse a punto seguro")
+            si bateria_alcanza(punto_espera) entonces
+                ir_a_punto_espera_seguro()
+            sino_si existe_zona_emergencia_alcanzable() entonces
+                ir_a_zona_segura()
+            sino
+                mantener_posicion_segura()
+            fin_si
+            aterrizar_seguro
+            desarmar_motores()
+            mision_activa = falso
+        fin_si
+    sino
+        avanzar_al_siguiente_punto()
+        si ruta_completada() entonces
+            registrar_evento("Vuelta completada; continuar patrulla")
+        fin_si
+    fin_si
+fin_mientras`
+
+const scenarioB = `# Escenario B - entrega y ciclo continuo
+entrega_continua = verdadero
+intruso_rebasado = falso
+
+si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_segura y sensores_validos() entonces
+    armar_motores
+    despegar(altitud_objetivo)
+    mover_a(destino_x, destino_y, altitud_objetivo)
+
+    mientras entrega_continua hacer
+        si distancia_obstaculo() > umbral_deteccion entonces
+            intruso_rebasado = falso
+        fin_si
+        si leer_bateria() < bateria_critica entonces
+            registrar_evento("Bateria critica; finalizar ciclos de entrega")
+            retornar_base()
+            entrega_continua = falso
+        sino_si no sensores_validos() entonces
+            registrar_evento("Lectura de sensor invalida; cancelar aproximacion")
+            ir_a_punto_espera_seguro()
+            aterrizar_seguro
+            desarmar_motores()
+            entrega_continua = falso
+        sino_si distancia_obstaculo() <= umbral_deteccion y no intruso_rebasado entonces
+            registrar_evento("Intruso detectado en ruta de entrega; maniobrar")
+            ascenso_compensatorio()
+            si evasion_completada() y distancia_obstaculo() >= distancia_segura y sensores_validos() entonces
+                intruso_rebasado = verdadero
+                registrar_evento("Evasion completada; continuar aproximacion de entrega")
+                mover_a(destino_x, destino_y, altitud_objetivo)
+            sino
+                registrar_evento("Evasion fallida; dirigirse a una zona segura")
+                si bateria_alcanza(punto_espera) entonces
+                    ir_a_punto_espera_seguro()
+                    aterrizar_seguro
+                sino_si existe_zona_emergencia_alcanzable() entonces
+                    ir_a_zona_segura()
+                    aterrizar_seguro
+                sino
+                    mantener_posicion_segura()
+                fin_si
+                desarmar_motores()
+                entrega_continua = falso
+            fin_si
+        sino_si condicion_adversa_persistente() o distancia_obstaculo() < distancia_segura entonces
+            registrar_evento("Condicion adversa persistente; plan alternativo")
+            si bateria_alcanza(punto_espera) entonces
+                ir_a_punto_espera_seguro()
+                aterrizar_seguro
+            sino
+                ir_a_zona_segura()
+                aterrizar_seguro
+            fin_si
+            desarmar_motores()
+            entrega_continua = falso
+        sino_si objetivo_alcanzable() y distancia_obstaculo() >= distancia_segura entonces
+            liberar_carga()
+            registrar_evento("Entrega completada; evaluar nuevo ciclo")
+            retornar_base()
+            si leer_bateria() >= bateria_minima_inicio entonces
+                iniciar_nuevo_ciclo()
+                mover_a(destino_x, destino_y, altitud_objetivo)
+            sino
+                registrar_evento("Bateria insuficiente para nuevo ciclo; mision finalizada")
+                entrega_continua = falso
+            fin_si
+        sino
+            avanzar_al_siguiente_punto()
+        fin_si
+    fin_mientras
+sino
+    registrar_evento("Condiciones iniciales insuficientes; vuelo no iniciado")
+    desarmar_motores()
+fin_si`
+
+document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="AEROL-Sintaxis, inicio">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>AEROL</strong><small>SINTAXIS / FLIGHT LAB</small></span>
+    </a>
+    <div class="top-context"><span class="eyebrow">SIMULADOR DE MISION</span><strong id="top-mode">EN ESPERA</strong></div>
+    <div class="top-actions">
+      <button id="run-button" class="button button-run" type="button">Ejecutar mision</button>
+      <button id="pause-button" class="button button-quiet" type="button" disabled>Pausar</button>
+      <button id="reset-button" class="button button-quiet" type="button">Restablecer</button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <section class="flight-column" aria-label="Vista de simulacion">
+      <div class="stage" id="viewport">
+        <div class="stage-heading">
+          <div class="stage-title"><span class="live-dot"></span><span id="scene-title">PATRULLA / ESCENARIO A</span></div>
+          <div class="stage-tags"><span>ENTORNO 3D</span><span>ESCALA m</span><span>TECHO 14 m</span><span id="route-name">AVENIDA SUR</span></div>
+        </div>
+        <div class="stage-compass" aria-hidden="true"><span>N</span><i></i><span>S</span></div>
+        <div class="stage-readout"><span>POSICION LOCAL</span><strong id="position-readout">X 0.0 · Y 0.0 · Z 0.0 m</strong></div>
+        <div class="stage-alert" id="stage-alert" hidden></div>
+        <div class="stage-scale"><span>BASE</span><i></i><span>TRAYECTORIA / PUNTOS CLAVE</span></div>
+      </div>
+
+      <div class="flight-strip">
+        <div class="flight-status"><span class="status-pip" id="status-pip"></span><span id="flight-status">Dron en plataforma</span></div>
+        <div class="flight-values"><span>ALT <strong id="alt-value">0.0 m</strong></span><span>VEL <strong id="speed-value">0.0 m/s</strong></span><span>WP <strong id="waypoint-value">00 / 04</strong></span></div>
+          <label class="follow-setting"><input id="follow-toggle" type="checkbox"><span>Seguimiento del dron</span></label>
+        <select id="follow-mode" aria-label="Modo de seguimiento">
+          <option value="smooth">Suave</option>
+          <option value="close">Cercano</option>
+        </select>
+        <div class="speed-control" role="group" aria-label="Velocidad de simulacion">
+          <span>SIM</span>
+          <button type="button" data-speed="1" class="is-selected" aria-pressed="true">1x</button>
+          <button type="button" data-speed="2" aria-pressed="false">2x</button>
+          <button type="button" data-speed="10" aria-pressed="false">10x</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="inspector" aria-label="Paneles de mision">
+      <div class="inspector-heading"><div><span class="eyebrow">CONSOLA DE VUELO</span><h1>Control de mision</h1></div><span class="system-badge" id="system-badge">LISTO</span></div>
+
+      <details class="panel scenario-panel" open>
+        <summary><span class="summary-index">01</span><span>Programa AEROL</span><span class="summary-meta" id="program-label">ESCENARIO A</span></summary>
+        <div class="panel-content">
+          <div class="scenario-tabs" role="group" aria-label="Escenario">
+            <button type="button" class="scenario-tab is-selected" data-scenario="a">A · Patrulla</button>
+            <button type="button" class="scenario-tab" data-scenario="b">B · Entrega</button>
+          </div>
+          <label class="editor-label" for="dsl-editor">SCRIPT DE MISION <span>.aerol</span></label>
+          <textarea id="dsl-editor" spellcheck="false" aria-label="Editor de programa AEROL"></textarea>
+          <div class="editor-foot"><span id="editor-state">AEROL / UTF-8</span><button id="restore-script" type="button" class="text-action">Restaurar ejemplo</button></div>
+        </div>
+      </details>
+
+      <details class="panel telemetry-panel" open>
+        <summary><span class="summary-index">02</span><span>Telemetria</span><span class="summary-meta" id="sensor-status">SENSORES OK</span></summary>
+        <div class="panel-content telemetry-content">
+          <div class="battery-row"><div><span class="metric-label">BATERIA LIPO</span><strong id="battery-value">100%</strong></div><div class="battery-track"><span id="battery-fill"></span></div></div>
+          <div class="telemetry-grid">
+            <div class="telemetry-cell"><span>Voltaje/celda</span><strong id="voltage-value">4.20 V</strong></div>
+            <div class="telemetry-cell"><span>Temperatura pack</span><strong id="temperature-value">24 C</strong></div>
+            <div class="telemetry-cell"><span>Altitud LiDAR</span><strong id="altitude-value">0.0 m</strong></div>
+            <div class="telemetry-cell"><span>Proximidad</span><strong id="proximity-value">35.0 m</strong></div>
+            <div class="telemetry-cell"><span>Orientacion Y/P/R</span><strong id="attitude-value">0 / 0 / 0 deg</strong></div>
+            <div class="telemetry-cell"><span>GNSS local</span><strong id="gnss-value">0.0, 0.0 m</strong></div>
+            <div class="telemetry-cell"><span>Carga util</span><strong id="payload-value">SIN CARGA</strong></div>
+          </div>
+          <div class="subsystem-line"><span class="subsystem-led"></span>BLDC / IMU / GNSS / LIDAR / CARGA UTIL</div>
+        </div>
+      </details>
+
+      <details class="panel fault-panel">
+        <summary><span class="summary-index">03</span><span>Inyeccion de fallas</span><span class="summary-meta" id="fault-count">0 ACTIVAS</span></summary>
+        <div class="panel-content fault-content">
+          <label class="fault-option"><input type="checkbox" data-fault="intruder"><span class="fault-copy"><strong>Intruso en trayectoria</strong><small>Obstaculo estatico · ${OBSTACLE_PLACEMENT_AHEAD} m por delante</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="battery"><span class="fault-copy"><strong>Bateria critica</strong><small>Carga inicial al 9% · calculo RTL</small></span><span class="fault-indicator"></span></label>
+          <label class="fault-option"><input type="checkbox" data-fault="proximity"><span class="fault-copy"><strong>Sensor de proximidad degradado</strong><small>Lectura obsoleta/no valida · unica falla adicional</small></span><span class="fault-indicator"></span></label>
+        </div>
+      </details>
+
+      <details class="panel log-panel" open>
+        <summary><span class="summary-index">04</span><span>Bitacora</span><span class="summary-meta" id="log-count">0 EVENTOS</span></summary>
+        <div class="panel-content log-content" id="event-log" aria-live="polite"></div>
+      </details>
+
+      <div class="inspector-footer"><span class="safety-marker"></span><span>SIMULACION VIRTUAL · SIN CONTROL DE HARDWARE</span></div>
+    </aside>
+  </main>
+  <footer class="app-footer"><span>UNEG · LENGUAJE Y COMPILADORES · 2026-II</span><span>AEROL-SINTAXIS <i>0.1.0</i></span></footer>
+`
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const editor = byId<HTMLTextAreaElement>('dsl-editor')
+const runButton = byId<HTMLButtonElement>('run-button')
+const pauseButton = byId<HTMLButtonElement>('pause-button')
+const resetButton = byId<HTMLButtonElement>('reset-button')
+const eventLog = byId<HTMLDivElement>('event-log')
+const faultBoxes = [...document.querySelectorAll<HTMLInputElement>('[data-fault]')]
+let currentScenario: 'a' | 'b' = 'a'
+let runToken = 0
+let runState: 'idle' | 'running' | 'paused' = 'idle'
+
+function addLog(message: string, type = 'normal'): void {
+  const row = document.createElement('div')
+  row.className = `log-entry log-${type}`
+  const time = document.createElement('time')
+  time.textContent = new Date().toLocaleTimeString('es-VE', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const text = document.createElement('span')
+  text.textContent = message
+  row.append(time, text)
+  eventLog.prepend(row)
+  while (eventLog.children.length > 80) eventLog.lastElementChild?.remove()
+  byId('log-count').textContent = `${eventLog.children.length} EVENTOS`
+}
+
+function updateFlight(snapshot: FlightSnapshot): void {
+  byId('top-mode').textContent = snapshot.mode
+  byId('flight-status').textContent = snapshot.motorsArmed
+    ? snapshot.airborne ? 'Vuelo activo · motores armados' : 'Motores armados · en tierra'
+    : snapshot.airborne ? 'Aterrizaje/contingencia' : 'Dron en plataforma'
+  byId('alt-value').textContent = `${snapshot.altitude.toFixed(1)} m`
+  byId('altitude-value').textContent = `${snapshot.altitude.toFixed(1)} m`
+  byId('speed-value').textContent = `${snapshot.speed.toFixed(1)} m/s`
+  byId('waypoint-value').textContent = `${String(Math.min(snapshot.waypoint, snapshot.waypointCount)).padStart(2, '0')} / ${String(snapshot.waypointCount).padStart(2, '0')}`
+  byId('position-readout').textContent = `X ${snapshot.x.toFixed(1)} · Y ${snapshot.y.toFixed(1)} · Z ${snapshot.altitude.toFixed(1)} m`
+  byId('route-name').textContent = snapshot.routeName
+  byId('battery-value').textContent = `${Math.round(snapshot.battery)}%`
+  byId('battery-fill').setAttribute('style', `width:${Math.max(0, Math.min(100, snapshot.battery))}%`)
+  byId('voltage-value').textContent = `${snapshot.cellVoltage.toFixed(2)} V`
+  byId('temperature-value').textContent = `${snapshot.temperature.toFixed(0)} C`
+  byId('proximity-value').textContent = snapshot.sensorValid ? `${snapshot.obstacleDistance.toFixed(1)} m` : 'NO VALIDA'
+  byId('attitude-value').textContent = `${snapshot.yaw.toFixed(0)} / ${snapshot.pitch.toFixed(0)} / ${snapshot.roll.toFixed(0)} deg`
+  byId('gnss-value').textContent = `${snapshot.x.toFixed(1)}, ${snapshot.y.toFixed(1)} m`
+  byId('payload-value').textContent = snapshot.payloadReleased ? 'ENTREGADA' : currentScenario === 'b' ? 'SUJETA' : 'SIN CARGA'
+  byId('sensor-status').textContent = snapshot.sensorValid ? 'SENSORES OK' : 'PROXIMIDAD DEGRADADA'
+  byId('sensor-status').classList.toggle('is-warning', !snapshot.sensorValid)
+  byId('battery-fill').classList.toggle('is-critical', snapshot.battery < BATTERY_CRITICAL_PERCENT)
+  byId('battery-value').classList.toggle('is-critical-text', snapshot.battery < BATTERY_CRITICAL_PERCENT)
+  byId('status-pip').classList.toggle('is-airborne', snapshot.airborne)
+  const badge = byId('system-badge')
+  badge.textContent = snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid ? 'ALERTA' : snapshot.motorsArmed ? 'EN VUELO' : 'LISTO'
+  badge.classList.toggle('is-warning', snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid)
+  const alert = byId<HTMLDivElement>('stage-alert')
+  alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
+  alert.textContent = !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
+}
+
+const world = new FlightWorld(byId<HTMLDivElement>('viewport'), updateFlight)
+window.addEventListener('aerol-log', (event) => {
+  const message = (event as CustomEvent<string>).detail
+  addLog(message, /critica|bloque|degradad|invalida|alternativo|fallo|evasion insuficiente/i.test(message) ? 'warning' : 'normal')
+})
+
+function scriptFor(scenario: 'a' | 'b'): string {
+  return scenario === 'a' ? scenarioA : scenarioB
+}
+
+function setScenario(scenario: 'a' | 'b'): void {
+  currentScenario = scenario
+  world.setDeliveryMission(scenario === 'b')
+  const followEnabled = scenario === 'b'
+  const followMode = scenario === 'b' ? 'close' : 'smooth'
+  byId<HTMLInputElement>('follow-toggle').checked = followEnabled
+  byId<HTMLSelectElement>('follow-mode').value = followMode
+  world.setCameraFollow(followEnabled, followMode)
+  editor.value = scriptFor(scenario)
+  document.querySelectorAll<HTMLButtonElement>('[data-scenario]').forEach((button) => {
+    button.classList.toggle('is-selected', button.dataset.scenario === scenario)
+  })
+  const label = scenario === 'a' ? 'ESCENARIO A' : 'ESCENARIO B'
+  byId('program-label').textContent = label
+  byId('scene-title').textContent = scenario === 'a' ? 'PATRULLA / ESCENARIO A' : 'ENTREGA / ESCENARIO B'
+  addLog(`Programa cargado: ${scenario === 'a' ? 'Escenario A · Patrulla' : 'Escenario B · Entrega'}`)
+}
+
+function setRunState(next: 'idle' | 'running' | 'paused'): void {
+  runState = next
+  runButton.disabled = next === 'running'
+  pauseButton.disabled = next === 'idle'
+  pauseButton.textContent = next === 'paused' ? 'Continuar' : 'Pausar'
+  byId('editor-state').textContent = next === 'running' ? 'EJECUTANDO' : next === 'paused' ? 'EN PAUSA' : 'AEROL / UTF-8'
+}
+
+async function runMission(): Promise<void> {
+  runToken += 1
+  const token = runToken
+  world.reset()
+  faultBoxes.forEach((box) => { box.checked = false })
+  byId('fault-count').textContent = '0 ACTIVAS'
+  setRunState('running')
+  addLog(`Inicio de mision ${currentScenario.toUpperCase()}`, 'system')
+  const initialValues: Record<string, RuntimeValue> = {
+    altitud_crucero: quantity(8, 'm'),
+    altitud_objetivo: quantity(8, 'm'),
+    bateria_minima_inicio: quantity(35, '%'),
+    bateria_critica: quantity(BATTERY_CRITICAL_PERCENT, '%'),
+    umbral_deteccion: quantity(OBSTACLE_DETECTION_DISTANCE, 'm'),
+    distancia_segura: quantity(OBSTACLE_SAFETY_DISTANCE, 'm'),
+    destino_x: quantity(89, 'm'),
+    destino_y: quantity(8, 'm'),
+    base: 'base',
+    punto_espera: 'punto_espera',
+  }
+  try {
+    await executeDsl(editor.value, {
+      call: (name, args) => {
+        if (token !== runToken) throw new Error('Ejecucion cancelada por el operador')
+        return world.invoke(name, args)
+      },
+      tick: async () => {
+        if (token !== runToken) throw new Error('Ejecucion cancelada por el operador')
+        await world.tick()
+      },
+    }, initialValues, 30000, (diagnostic: DslDiagnostic) => {
+      if (token !== runToken) return
+      const label = diagnostic.severity === 'error' ? 'ERROR' : 'AVISO'
+      addLog(`${label} linea ${diagnostic.line}, columna ${diagnostic.column}: ${diagnostic.message}`, diagnostic.severity === 'error' ? 'warning' : 'system')
+    })
+    if (token === runToken) {
+      if (world.isAirborne()) await world.abortSafely()
+      else await world.invoke('desarmar_motores', [])
+      addLog('Programa finalizado', 'system')
+      if (currentScenario === 'b' && world.hasDeliveredPackage()) {
+        byId<HTMLInputElement>('follow-toggle').checked = false
+        byId<HTMLSelectElement>('follow-mode').value = 'smooth'
+        world.setCameraFollow(false, 'smooth')
+      }
+    }
+  } catch (error) {
+    if (token === runToken) {
+      const message = error instanceof Error ? error.message : 'Error desconocido del interprete'
+      addLog(message, 'warning')
+      if (world.isAirborne()) await world.abortSafely()
+      else await world.invoke('desarmar_motores', [])
+    }
+  } finally {
+    if (token === runToken) setRunState('idle')
+  }
+}
+
+runButton.addEventListener('click', () => { void runMission() })
+pauseButton.addEventListener('click', () => {
+  if (runState === 'running') {
+    world.setPaused(true)
+    setRunState('paused')
+    addLog('Simulacion pausada', 'system')
+  } else if (runState === 'paused') {
+    world.setPaused(false)
+    setRunState('running')
+    addLog('Simulacion reanudada', 'system')
+  }
+})
+resetButton.addEventListener('click', () => { void resetMission() })
+
+async function resetMission(): Promise<void> {
+  runToken += 1
+  world.setPaused(false)
+  world.reset()
+  setRunState('idle')
+  eventLog.replaceChildren()
+  addLog('Estado restablecido', 'system')
+  faultBoxes.forEach((box) => { box.checked = false })
+  byId('fault-count').textContent = '0 ACTIVAS'
+}
+document.querySelectorAll<HTMLButtonElement>('[data-scenario]').forEach((button) => {
+  button.addEventListener('click', () => setScenario(button.dataset.scenario as 'a' | 'b'))
+})
+byId<HTMLButtonElement>('restore-script').addEventListener('click', () => setScenario(currentScenario))
+
+faultBoxes.forEach((box) => {
+  box.addEventListener('change', () => {
+    const activeCount = faultBoxes.filter((input) => input.checked).length
+    byId('fault-count').textContent = `${activeCount} ACTIVAS`
+    world.injectFault(box.dataset.fault as FaultName)
+  })
+})
+
+byId<HTMLInputElement>('follow-toggle').addEventListener('change', (event) => {
+  world.setCameraFollow((event.currentTarget as HTMLInputElement).checked, byId<HTMLSelectElement>('follow-mode').value as 'smooth' | 'close')
+})
+byId<HTMLSelectElement>('follow-mode').addEventListener('change', (event) => {
+  world.setCameraFollow(byId<HTMLInputElement>('follow-toggle').checked, (event.currentTarget as HTMLSelectElement).value as 'smooth' | 'close')
+})
+
+document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const multiplier = Number(button.dataset.speed) as 1 | 2 | 10
+    world.setSpeedMultiplier(multiplier)
+    document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((option) => {
+      const selected = option === button
+      option.classList.toggle('is-selected', selected)
+      option.setAttribute('aria-pressed', String(selected))
+    })
+  })
+})
+
+editor.value = scenarioA
+addLog('AEROL-Sintaxis listo para ejecutar', 'system')
