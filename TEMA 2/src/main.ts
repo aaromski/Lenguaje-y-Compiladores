@@ -6,6 +6,7 @@ import {
   OBSTACLE_DETECTION_DISTANCE,
   OBSTACLE_PLACEMENT_AHEAD,
   OBSTACLE_SAFETY_DISTANCE,
+  type AutonomyLevel,
   type FaultName,
   type FlightSnapshot,
 } from './world'
@@ -175,7 +176,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         </div>
         <div class="stage-compass" aria-hidden="true"><span>N</span><i></i><span>S</span></div>
         <div class="stage-readout"><span>POSICION LOCAL</span><strong id="position-readout">X 0.0 · Y 0.0 · Z 0.0 m</strong></div>
-        <div class="stage-alert" id="stage-alert" hidden></div>
+        <div class="stage-alert" id="stage-alert" hidden><span id="stage-alert-text"></span><button class="stage-alert-button" id="confirm-alert" type="button" hidden>Confirmar</button></div>
         <div class="stage-scale"><span>BASE</span><i></i><span>TRAYECTORIA / PUNTOS CLAVE</span></div>
       </div>
 
@@ -187,6 +188,15 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
           <option value="smooth">Suave</option>
           <option value="close">Cercano</option>
         </select>
+        <label class="autonomy-setting">AUT
+          <select id="autonomy-select" aria-label="Nivel de autonomia">
+            <option value="MANUAL">Manual</option>
+            <option value="ASISTIDO">Asistido</option>
+            <option value="SUPERVISADO" selected>Supervisado</option>
+            <option value="AUTONOMO">Autonomo</option>
+          </select>
+        </label>
+        <button id="operator-button" class="strip-button" type="button" hidden>Tomar control</button>
         <div class="speed-control" role="group" aria-label="Velocidad de simulacion">
           <span>SIM</span>
           <button type="button" data-speed="1" class="is-selected" aria-pressed="true">1x</button>
@@ -308,10 +318,12 @@ const faultSeedInput = byId<HTMLInputElement>('fault-seed')
 const faultMeanInput = byId<HTMLInputElement>('fault-mean-interval')
 const guionEditor = byId<HTMLTextAreaElement>('fault-guion')
 const guionErrors = byId<HTMLDivElement>('guion-errors')
+const autonomySelect = byId<HTMLSelectElement>('autonomy-select')
+const operatorButton = byId<HTMLButtonElement>('operator-button')
 let currentScenario: 'a' | 'b' = 'a'
 let faultMode: 'manual' | 'aleatorio' | 'guion' = 'manual'
 let runToken = 0
-let runState: 'idle' | 'running' | 'paused' = 'idle'
+let runState: 'idle' | 'running' | 'paused' | 'manual' = 'idle'
 
 function addLog(message: string, type = 'normal'): void {
   const row = document.createElement('div')
@@ -354,10 +366,24 @@ function updateFlight(snapshot: FlightSnapshot): void {
   badge.textContent = snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid ? 'ALERTA' : snapshot.motorsArmed ? 'EN VUELO' : 'LISTO'
   badge.classList.toggle('is-warning', snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid)
   const alert = byId<HTMLDivElement>('stage-alert')
-  alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
-  alert.textContent = snapshot.gnssQuality < 15
-    ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
-    : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
+  const alertText = byId<HTMLSpanElement>('stage-alert-text')
+  const confirmAlert = byId<HTMLButtonElement>('confirm-alert')
+  if (snapshot.pendingConfirmation) {
+    alert.hidden = false
+    alertText.textContent = `[CRITICA] ${snapshot.pendingConfirmation}`
+    confirmAlert.hidden = false
+  } else {
+    confirmAlert.hidden = true
+    alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
+    alertText.textContent = snapshot.gnssQuality < 15
+      ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
+      : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
+  }
+  autonomySelect.value = snapshot.autonomyLevel
+  autonomySelect.disabled = snapshot.operatorControl
+  operatorButton.textContent = snapshot.operatorControl ? 'Devolver control' : 'Tomar control'
+  operatorButton.classList.toggle('is-active', snapshot.operatorControl)
+  operatorButton.hidden = runState !== 'running' && runState !== 'manual'
   const activeFaults = snapshot.activeFaults
   byId('fault-count').textContent = `${activeFaults.length} ACTIVAS · SEM ${snapshot.seed}`
   byId('fault-count').classList.toggle('is-warning', activeFaults.length > 3)
@@ -394,12 +420,15 @@ function setScenario(scenario: 'a' | 'b'): void {
   addLog(`Programa cargado: ${scenario === 'a' ? 'Escenario A · Patrulla' : 'Escenario B · Entrega'}`)
 }
 
-function setRunState(next: 'idle' | 'running' | 'paused'): void {
+function setRunState(next: 'idle' | 'running' | 'paused' | 'manual'): void {
   runState = next
-  runButton.disabled = next === 'running'
-  pauseButton.disabled = next === 'idle'
+  runButton.disabled = next === 'running' || next === 'manual'
+  pauseButton.disabled = next === 'idle' || next === 'manual'
   pauseButton.textContent = next === 'paused' ? 'Continuar' : 'Pausar'
-  byId('editor-state').textContent = next === 'running' ? 'EJECUTANDO' : next === 'paused' ? 'EN PAUSA' : 'AEROL / UTF-8'
+  operatorButton.hidden = next === 'idle' || next === 'paused'
+  byId('editor-state').textContent = next === 'running'
+    ? 'EJECUTANDO'
+    : next === 'paused' ? 'EN PAUSA' : next === 'manual' ? 'CONTROL MANUAL' : 'AEROL / UTF-8'
 }
 
 async function runMission(): Promise<void> {
@@ -485,6 +514,18 @@ pauseButton.addEventListener('click', () => {
   }
 })
 resetButton.addEventListener('click', () => { void resetMission() })
+
+operatorButton.addEventListener('click', () => {
+  if (world.isOperatorControl()) {
+    world.returnOperatorControl()
+    setRunState('running')
+  } else {
+    world.takeOperatorControl()
+    setRunState('manual')
+  }
+})
+byId<HTMLButtonElement>('confirm-alert').addEventListener('click', () => world.confirmAlert())
+autonomySelect.addEventListener('change', () => world.setAutonomyLevel(autonomySelect.value as AutonomyLevel))
 
 async function resetMission(): Promise<void> {
   runToken += 1

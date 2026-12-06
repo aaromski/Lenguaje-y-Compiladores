@@ -68,6 +68,17 @@ const RANDOM_FAULT_MAX_DURATION = 18
 const RANDOM_FAULT_MAX_ENTRIES = 24
 type ScheduledFault = { at: number; name: FaultName; duration: number | null; origin: FaultOrigin }
 export type GuionError = { line: number; message: string }
+export type AutonomyLevel = 'MANUAL' | 'ASISTIDO' | 'SUPERVISADO' | 'AUTONOMO'
+export type AlertLevel = 'INFO' | 'ADVERTENCIA' | 'CRITICA'
+export type AlertOutcome = 'CONFIRMADA' | 'VENCIDA'
+export type AlertRecord = {
+  level: AlertLevel
+  message: string
+  raisedAt: number
+  resolvedAt: number | null
+  outcome: AlertOutcome | null
+}
+export const DEFAULT_AUTONOMY: AutonomyLevel = 'SUPERVISADO'
 export const BATTERY_CRITICAL_PERCENT = 10
 export const OBSTACLE_DETECTION_DISTANCE = 6.5
 export const OBSTACLE_SAFETY_DISTANCE = 3.5
@@ -103,6 +114,9 @@ export type FlightSnapshot = {
   activeFaults: FaultName[]
   seed: number
   simTime: number
+  autonomyLevel: AutonomyLevel
+  operatorControl: boolean
+  pendingConfirmation: string | null
 }
 
 type Point = { x: number; y: number; z: number }
@@ -329,6 +343,20 @@ export class FlightWorld {
   private airborne = false
   private payloadReleased = false
   private paused = false
+  private autonomyLevel: AutonomyLevel = DEFAULT_AUTONOMY
+  private previousAutonomy: AutonomyLevel = DEFAULT_AUTONOMY
+  private operatorControl = false
+  private modeBeforeControl = 'EN ESPERA'
+  private pendingConfirmation: {
+    message: string
+    deadline: number
+    level: AlertLevel
+    record: AlertRecord
+    resolve: (confirmed: boolean) => void
+  } | null = null
+  private sleepers: { wakeAt: number; resolve: () => void }[] = []
+  private alertRecords: AlertRecord[] = []
+  private batteryAlerted = false
   private follow = false
   private followMode: 'smooth' | 'close' = 'smooth'
   private lastFollowPosition: THREE.Vector3 | null = null
@@ -1310,6 +1338,9 @@ export class FlightWorld {
       activeFaults: [...this.faults],
       seed: this.seed,
       simTime: this.simClock,
+      autonomyLevel: this.autonomyLevel,
+      operatorControl: this.operatorControl,
+      pendingConfirmation: this.pendingConfirmation?.message ?? null,
     }
   }
 
@@ -1538,6 +1569,14 @@ export class FlightWorld {
     this.temperature = this.environment.temperature
     this.cellVoltage = this.environment.cellVoltage(this.battery)
       - (this.faults.has('caida_voltaje') ? VOLTAGE_SAG_PER_CELL : 0)
+    if (!this.batteryAlerted && this.battery < BATTERY_CRITICAL_PERCENT) {
+      this.batteryAlerted = true
+      this.raiseAlert('CRITICA', `Bateria bajo el umbral critico (${BATTERY_CRITICAL_PERCENT}%)`)
+    }
+    if (this.pendingConfirmation && this.simClock >= this.pendingConfirmation.deadline) {
+      this.settleConfirmation(false)
+    }
+    this.resolveSleepers()
     if (!this.linkActive && this.linkLostSince !== null && !this.linkHandledByDsl
       && !this.linkContingencyRunning && this.airborne
       && this.simClock - this.linkLostSince >= LINK_AUTO_CONTINGENCY_SECONDS) {
@@ -1559,7 +1598,7 @@ export class FlightWorld {
     this.airborne = false
     this.motorsArmed = false
     this.currentMode = 'ATERRIZAJE DE EMERGENCIA EN SITIO'
-    window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ATERRIZAJE DE EMERGENCIA EN SITIO' }))
+    this.logAction('aterrizaje de emergencia en sitio', `bateria ${this.battery.toFixed(1)}% <= ${ULTIMO_RECURSO_PCT}%`)
   }
 
   private isInsideStructure(point: THREE.Vector3, structure: Structure, margin: number): boolean {
@@ -1684,9 +1723,18 @@ export class FlightWorld {
       || Math.abs(relativePosition.y) >= OBSTACLE_SAFETY_DISTANCE + obstacle.radio
   }
 
+  private logAction(action: string, cause: string): void {
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: `ACCION: ${action} | CAUSA: ${cause}` }))
+  }
+
   private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
     if (point.z > MAX_OPERATIONAL_ALTITUDE) {
+      this.logAction('orden rechazada', `techo operativo ${MAX_OPERATIONAL_ALTITUDE} m`)
       throw new Error(`Objetivo sobre el techo operativo de ${MAX_OPERATIONAL_ALTITUDE} m`)
+    }
+    if (this.operatorControl && this.battery < BATTERY_CRITICAL_PERCENT) {
+      this.logAction('orden rechazada', `bateria ${this.battery.toFixed(0)}% bajo el minimo ${BATTERY_CRITICAL_PERCENT}%`)
+      throw new Error(`Envelope: bateria ${this.battery.toFixed(0)}% por debajo del minimo operativo de ${BATTERY_CRITICAL_PERCENT}%`)
     }
     const generation = this.navigationGeneration
     this.currentMode = mode
@@ -1999,6 +2047,45 @@ export class FlightWorld {
         this.currentMode = 'RETENCION SEGURA'
         this.motorsArmed = this.airborne
         return
+      case 'nivel_autonomia':
+        return this.autonomyLevel
+      case 'solicitar_confirmacion': {
+        if (this.pendingConfirmation) throw new Error('Ya existe una confirmacion pendiente del operador')
+        const message = String(args[0])
+        const deadlineArg = args[1] as Quantity
+        if (deadlineArg.unit !== 's') throw new Error('El plazo de solicitar_confirmacion requiere segundos (s)')
+        if (deadlineArg.value <= 0) throw new Error('El plazo de confirmacion debe ser mayor que 0 s')
+        const record: AlertRecord = {
+          level: 'CRITICA',
+          message,
+          raisedAt: this.simClock,
+          resolvedAt: null,
+          outcome: null,
+        }
+        this.alertRecords.push(record)
+        window.dispatchEvent(new CustomEvent('aerol-log', {
+          detail: `[ALERTA] CRITICA: ${message} · confirmacion requerida en ${deadlineArg.value.toFixed(0)} s`,
+        }))
+        return new Promise<boolean>((resolve) => {
+          this.pendingConfirmation = {
+            message,
+            deadline: this.simClock + deadlineArg.value,
+            level: 'CRITICA',
+            record,
+            resolve,
+          }
+          this.onUpdate(this.snapshot())
+        })
+      }
+      case 'esperar': {
+        const durationArg = args[0] as Quantity
+        if (durationArg.unit !== 's') throw new Error('esperar requiere segundos (s)')
+        if (durationArg.value < 0) throw new Error('El tiempo de espera no puede ser negativo')
+        await new Promise<void>((resolve) => {
+          this.sleepers.push({ wakeAt: this.simClock + durationArg.value, resolve })
+        })
+        return
+      }
       default:
         throw new Error(`Primitiva no implementada: ${name}`)
     }
@@ -2135,9 +2222,7 @@ export class FlightWorld {
     }))
     if (this.faults.size > MAX_SIMULTANEOUS_FAULTS && !this.faultCountAlerted) {
       this.faultCountAlerted = true
-      window.dispatchEvent(new CustomEvent('aerol-log', {
-        detail: `Aviso: ${this.faults.size} fallas activas simultaneas (maximo recomendado ${MAX_SIMULTANEOUS_FAULTS})`,
-      }))
+      this.raiseAlert('ADVERTENCIA', `${this.faults.size} fallas activas simultaneas (maximo recomendado ${MAX_SIMULTANEOUS_FAULTS})`)
     }
   }
 
@@ -2202,9 +2287,7 @@ export class FlightWorld {
         this.linkLostSince = this.simClock
         this.linkHandledByDsl = false
         this.linkContingencyRunning = false
-        window.dispatchEvent(new CustomEvent('aerol-log', {
-          detail: `Enlace perdido; contingencia automatica en ${LINK_AUTO_CONTINGENCY_SECONDS} s si el programa no actua`,
-        }))
+        this.raiseAlert('ADVERTENCIA', `Enlace perdido; contingencia automatica en ${LINK_AUTO_CONTINGENCY_SECONDS} s si el programa no actua`)
       } else {
         this.linkActive = true
         this.linkLostSince = null
@@ -2340,8 +2423,102 @@ export class FlightWorld {
     return [...this.faultHistory, ...this.activeFaultRecords.values()].map((record) => ({ ...record }))
   }
 
+  alertHistory(): AlertRecord[] {
+    return this.alertRecords.map((record) => ({ ...record }))
+  }
+
+  isOperatorControl(): boolean {
+    return this.operatorControl
+  }
+
+  setAutonomyLevel(level: AutonomyLevel): void {
+    if (this.operatorControl || this.autonomyLevel === level) return
+    this.autonomyLevel = level
+    this.previousAutonomy = level
+    this.raiseAlert('INFO', `Nivel de autonomia: ${level}`)
+    this.onUpdate(this.snapshot())
+  }
+
+  takeOperatorControl(): void {
+    if (this.operatorControl) return
+    this.previousAutonomy = this.autonomyLevel
+    this.autonomyLevel = 'MANUAL'
+    this.operatorControl = true
+    this.modeBeforeControl = this.currentMode
+    if (this.airborne) {
+      this.speed = 0
+      this.currentMode = 'HOVER MANUAL'
+    }
+    this.setPaused(true)
+    this.raiseAlert('INFO', 'Operador asume el control manual; programa en pausa y dron en hover')
+    this.onUpdate(this.snapshot())
+  }
+
+  returnOperatorControl(): void {
+    if (!this.operatorControl) return
+    this.operatorControl = false
+    this.autonomyLevel = this.previousAutonomy
+    this.currentMode = this.modeBeforeControl
+    this.setPaused(false)
+    this.raiseAlert('INFO', `Operador devuelve el control; autonomia ${this.autonomyLevel} y programa reanudado`)
+    this.onUpdate(this.snapshot())
+  }
+
+  confirmAlert(): void {
+    if (!this.pendingConfirmation) return
+    this.settleConfirmation(true)
+    this.onUpdate(this.snapshot())
+  }
+
+  private raiseAlert(level: AlertLevel, message: string): void {
+    this.alertRecords.push({
+      level,
+      message,
+      raisedAt: this.simClock,
+      resolvedAt: this.simClock,
+      outcome: null,
+    })
+    window.dispatchEvent(new CustomEvent('aerol-log', { detail: `[ALERTA] ${level}: ${message}` }))
+  }
+
+  private settleConfirmation(confirmed: boolean): void {
+    const pending = this.pendingConfirmation
+    if (!pending) return
+    this.pendingConfirmation = null
+    pending.record.resolvedAt = this.simClock
+    pending.record.outcome = confirmed ? 'CONFIRMADA' : 'VENCIDA'
+    window.dispatchEvent(new CustomEvent('aerol-log', {
+      detail: `[ALERTA] ${confirmed ? 'CONFIRMADA' : 'VENCIDA'} (${pending.level}): ${pending.message}`,
+    }))
+    if (!confirmed) {
+      this.logAction('confirmacion vencida', `plazo de ${(pending.deadline - pending.record.raisedAt).toFixed(0)} s sin respuesta del operador`)
+    }
+    pending.resolve(confirmed)
+  }
+
+  private resolveSleepers(): void {
+    if (this.sleepers.length === 0) return
+    const ready = this.sleepers.filter((sleeper) => this.simClock >= sleeper.wakeAt)
+    if (ready.length === 0) return
+    this.sleepers = this.sleepers.filter((sleeper) => this.simClock < sleeper.wakeAt)
+    for (const sleeper of ready) sleeper.resolve()
+  }
+
+  private cancelPendingInteractions(): void {
+    const pending = this.pendingConfirmation
+    this.pendingConfirmation = null
+    if (pending) {
+      pending.record.resolvedAt = this.simClock
+      pending.resolve(false)
+    }
+    const sleepers = this.sleepers
+    this.sleepers = []
+    for (const sleeper of sleepers) sleeper.resolve()
+  }
+
   reset(): void {
     this.cancelCurrentMove()
+    this.cancelPendingInteractions()
     this.rng.reseed(this.seed)
     selectRandomRoutePlan(this.rng.next)
     this.environment.reset()
@@ -2403,6 +2580,11 @@ export class FlightWorld {
     this.payloadReleased = false
     this.currentMode = 'EN ESPERA'
     this.paused = false
+    this.operatorControl = false
+    this.autonomyLevel = this.previousAutonomy
+    this.modeBeforeControl = 'EN ESPERA'
+    this.alertRecords = []
+    this.batteryAlerted = false
     this.trafficClock = 0
     this.trafficCars.forEach((car, index) => {
       car.direction = index < 4 ? 1 : -1

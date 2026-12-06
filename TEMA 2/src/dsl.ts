@@ -47,7 +47,8 @@ const primitiveArities = new Map<string, number>([
   ['evasion_completada', 0],
   ['avanzar_al_siguiente_punto', 0], ['ruta_completada', 0],
   ['ir_a_punto_espera_seguro', 0], ['ir_a_zona_segura', 0], ['ascenso_compensatorio', 0],
-  ['mantener_posicion_segura', 0],
+  ['mantener_posicion_segura', 0], ['nivel_autonomia', 0], ['solicitar_confirmacion', 2],
+  ['esperar', 1],
 ])
 const reservedNames = new Set([...keywords, ...primitiveArities.keys()])
 
