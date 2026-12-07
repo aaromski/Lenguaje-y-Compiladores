@@ -71,6 +71,7 @@ export type GuionError = { line: number; message: string }
 export type AutonomyLevel = 'MANUAL' | 'ASISTIDO' | 'SUPERVISADO' | 'AUTONOMO'
 export type AlertLevel = 'INFO' | 'ADVERTENCIA' | 'CRITICA'
 export type AlertOutcome = 'CONFIRMADA' | 'VENCIDA'
+type NavigationOwner = 'dsl' | 'contingency'
 export type AlertRecord = {
   level: AlertLevel
   message: string
@@ -310,6 +311,7 @@ export class FlightWorld {
   private linkLostSince: number | null = null
   private linkHandledByDsl = false
   private linkContingencyRunning = false
+  private linkContingencyTask: Promise<void> | null = null
   private routeWorld = route.map(worldPosition)
   private referenceLoopDistance = this.measureLoopDistance(this.routeWorld)
   private checkpointWorld = checkpoints.map(worldPosition)
@@ -1798,7 +1800,14 @@ export class FlightWorld {
     return Math.round(THREE.MathUtils.clamp((OBSTACLE_DETECTION_DISTANCE - distance) / span * 100, 0, 100))
   }
 
-  private async goTo(point: Point, mode = 'TRAYECTORIA'): Promise<void> {
+  private assertNavigationAccess(owner: NavigationOwner): void {
+    if (this.linkContingencyRunning && owner === 'dsl') {
+      throw new Error('Contingencia automatica en curso; navegacion del programa suspendida')
+    }
+  }
+
+  private async goTo(point: Point, mode = 'TRAYECTORIA', owner: NavigationOwner = 'dsl'): Promise<void> {
+    this.assertNavigationAccess(owner)
     if (point.z > MAX_OPERATIONAL_ALTITUDE) {
       this.envelopeViolations += 1
       this.logAction('orden rechazada', `techo operativo ${MAX_OPERATIONAL_ALTITUDE} m`)
@@ -1871,7 +1880,7 @@ export class FlightWorld {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   }
 
-  async invoke(name: string, args: RuntimeValue[]): Promise<RuntimeValue | void> {
+  async invoke(name: string, args: RuntimeValue[], owner: NavigationOwner = 'dsl'): Promise<RuntimeValue | void> {
     const state = this.snapshot()
     switch (name) {
       case 'armar_motores':
@@ -1881,6 +1890,8 @@ export class FlightWorld {
         this.currentMode = 'ARMADO'
         return
       case 'despegar': {
+        this.assertNavigationAccess(owner)
+        this.noteLinkAction()
         if (!this.motorsArmed) throw new Error('No se puede despegar con motores desarmados')
         if (this.environment.windSpeed > WIND_TAKEOFF_LIMIT) throw new Error(`Viento fuera de limite: ${this.environment.windSpeed.toFixed(1)} m/s (maximo ${WIND_TAKEOFF_LIMIT} m/s)`)
         const altitude = args[0] as Quantity
@@ -1894,6 +1905,8 @@ export class FlightWorld {
         return
       }
       case 'mover_a': {
+        this.assertNavigationAccess(owner)
+        this.noteLinkAction()
         if (!this.motorsArmed) throw new Error('No se puede mover con motores desarmados')
         const destination = pointFromValues(args)
         // Hacia la plataforma de entrega la ultima pierna usa el hover fijo de 10.12 m porque liberar_carga
@@ -1907,13 +1920,15 @@ export class FlightWorld {
           if (this.resumeTarget) return
           this.deliveryApproachIndex = index + 1
           if (this.faults.has('proximity')) throw new Error('Sensor degradado durante la aproximacion; cancelar entrega')
-          if (this.battery < BATTERY_CRITICAL_PERCENT) throw new Error('Bateria critica durante la aproximacion; iniciar contingencia')
+          if (this.deliveryMission && this.battery < BATTERY_CRITICAL_PERCENT) throw new Error('Bateria critica durante la aproximacion; iniciar contingencia')
         }
         this.deliveryApproachIndex = 0
         this.waypoint += 1
         return
       }
       case 'avanzar_al_siguiente_punto': {
+        this.assertNavigationAccess(owner)
+        this.noteLinkAction()
         const target = route[this.routeIndex]
         if (target) {
           this.target = worldPosition(target)
@@ -1926,6 +1941,7 @@ export class FlightWorld {
         return
       }
       case 'ascenso_compensatorio': {
+        this.assertNavigationAccess(owner)
         const obstacle = this.nearestObstacle()
         if (!obstacle || !this.resumeTarget || this.faults.has('proximity')) {
           this.evasionSucceeded = false
@@ -2012,6 +2028,7 @@ export class FlightWorld {
         return
       }
       case 'aterrizar_seguro':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
         this.currentMode = 'ATERRIZAJE'
         this.target = this.drone.position.clone().setY(0.8)
@@ -2024,13 +2041,16 @@ export class FlightWorld {
         return
       case 'activar_retorno_base':
       case 'retornar_base':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
-        await this.returnToBase()
+        await this.returnToBase(owner)
         return
       case 'iniciar_nuevo_ciclo':
+        this.assertNavigationAccess(owner)
         await this.startNewCycle()
         return
       case 'desarmar_motores':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
         this.motorsArmed = false
         if (!this.airborne) this.currentMode = 'EN ESPERA'
@@ -2090,6 +2110,7 @@ export class FlightWorld {
       case 'distancia_obstaculo':
         return quantity(this.readObstacleDistance(), 'm')
       case 'liberar_carga': {
+        this.assertNavigationAccess(owner)
         if (this.faults.has('proximity') || this.readObstacleDistance() < OBSTACLE_SAFETY_DISTANCE) throw new Error('Carga bloqueada: proximidad insegura o lectura invalida')
         const horizontalDistance = Math.hypot(this.drone.position.x - deliveryPoint.x, this.drone.position.z - deliveryPoint.y)
         if (horizontalDistance > 1.75) throw new Error('La liberacion requiere estar sobre la plataforma de entrega')
@@ -2153,21 +2174,24 @@ export class FlightWorld {
         return true
       }
       case 'ir_a_punto_espera_seguro':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
         this.selectedCheckpoint = this.nearestReachableCheckpoint()
         if (this.selectedCheckpoint < 0) throw new Error('No hay punto clave alcanzable')
         if (!this.isSafeLandingSite(checkpoints[this.selectedCheckpoint])) throw new Error('El punto de espera no es una zona segura de aterrizaje')
-        await this.goTo(checkpoints[this.selectedCheckpoint], 'PUNTO DE ESPERA')
+        await this.goTo(checkpoints[this.selectedCheckpoint], 'PUNTO DE ESPERA', owner)
         return
       case 'ir_a_zona_segura':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
         if (!this.isSafeLandingSite(emergencyZone)) throw new Error('La zona de emergencia no es segura para aterrizar')
         if (this.battery < this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))) {
           throw new Error('La zona segura predefinida no es alcanzable con la reserva actual')
         }
-        await this.goTo(emergencyZone, 'ZONA SEGURA')
+        await this.goTo(emergencyZone, 'ZONA SEGURA', owner)
         return
       case 'mantener_posicion_segura':
+        this.assertNavigationAccess(owner)
         this.noteLinkAction()
         this.target = null
         this.speed = 0
@@ -2218,16 +2242,17 @@ export class FlightWorld {
     }
   }
 
-  private async returnToBase(): Promise<void> {
+  private async returnToBase(owner: NavigationOwner = 'dsl'): Promise<void> {
+    this.assertNavigationAccess(owner)
     const returnPath = this.returnPathToBase()
     const isDeliveryReturn = this.deliveryMission && this.payloadReleased
     for (let index = isDeliveryReturn ? this.deliveryReturnIndex : 0; index < returnPath.length; index += 1) {
       const point = returnPath[index]
       const routeDirection = worldPosition(point).sub(this.drone.position).setY(0).normalize()
-      await this.goTo(point, 'RETORNO A BASE')
+      await this.goTo(point, 'RETORNO A BASE', owner)
       if (isDeliveryReturn) this.deliveryReturnIndex = index + 1
       if (this.resumeTarget) {
-        await this.invoke('ascenso_compensatorio', [])
+        await this.invoke('ascenso_compensatorio', [], owner)
         if (!this.evasionSucceeded) {
           this.currentMode = 'EVASION AGOTADA'
           return
@@ -2238,7 +2263,7 @@ export class FlightWorld {
       }
     }
     this.deliveryReturnIndex = 0
-    await this.goTo(baseLandingPoint, 'ATERRIZAJE EN BASE')
+    await this.goTo(baseLandingPoint, 'ATERRIZAJE EN BASE', owner)
     this.airborne = false
     this.motorsArmed = false
     this.currentMode = 'BASE'
@@ -2298,7 +2323,8 @@ export class FlightWorld {
     return distance * BATTERY_PERCENT_PER_LAP / this.referenceLoopDistance + BATTERY_RETURN_MARGIN
   }
 
-  async abortSafely(): Promise<void> {
+  async abortSafely(owner: NavigationOwner = 'dsl'): Promise<void> {
+    this.assertNavigationAccess(owner)
     this.cancelCurrentMove()
     const candidates = [
       { point: route[0], position: this.routeWorld[0] },
@@ -2318,8 +2344,8 @@ export class FlightWorld {
       window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Sin zona alcanzable: retencion controlada con motores armados' }))
       return
     }
-    await this.goTo(destination.point, 'PARADA SEGURA')
-    await this.invoke('aterrizar_seguro', [])
+    await this.goTo(destination.point, 'PARADA SEGURA', owner)
+    await this.invoke('aterrizar_seguro', [], owner)
     window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'Parada segura completada; motores desarmados' }))
   }
 
@@ -2414,6 +2440,7 @@ export class FlightWorld {
         this.linkLostSince = this.simClock
         this.linkHandledByDsl = false
         this.linkContingencyRunning = false
+        this.linkContingencyTask = null
         this.raiseAlert('ADVERTENCIA', `Enlace perdido; contingencia automatica en ${LINK_AUTO_CONTINGENCY_SECONDS} s si el programa no actua`)
       } else {
         this.linkActive = true
@@ -2521,25 +2548,41 @@ export class FlightWorld {
     window.dispatchEvent(new CustomEvent('aerol-log', {
       detail: `ACCION: contingencia automatica | CAUSA: enlace perdido > ${LINK_AUTO_CONTINGENCY_SECONDS} s`,
     }))
-    void (async () => {
+    this.linkContingencyTask = (async () => {
       try {
         if (canReturn) {
           window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: retorno a base | CAUSA: enlace perdido' }))
-          await this.returnToBase()
+          await this.returnToBase('contingency')
         } else if (this.isSafeLandingSite(emergencyZone)
           && this.battery >= this.energyRequired(this.drone.position.distanceTo(this.emergencyWorld))) {
           window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: zona segura | CAUSA: enlace perdido y reserva insuficiente' }))
-          await this.goTo(emergencyZone, 'ZONA SEGURA')
-          await this.invoke('aterrizar_seguro', [])
+          await this.goTo(emergencyZone, 'ZONA SEGURA', 'contingency')
+          await this.invoke('aterrizar_seguro', [], 'contingency')
         } else {
           window.dispatchEvent(new CustomEvent('aerol-log', { detail: 'ACCION: retencion segura | CAUSA: enlace perdido sin zona alcanzable' }))
-          await this.invoke('mantener_posicion_segura', [])
+          await this.invoke('mantener_posicion_segura', [], 'contingency')
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'error desconocido'
+        window.dispatchEvent(new CustomEvent('aerol-log', { detail: `ACCION: contingencia fallida | CAUSA: ${message}` }))
+        try {
+          await this.abortSafely('contingency')
+        } catch {
+          this.cancelCurrentMove()
+          this.airborne = true
+          this.motorsArmed = true
+          this.speed = 0
+          this.currentMode = 'RETENCION SEGURA'
         }
       } finally {
         this.linkContingencyRunning = false
         this.linkHandledByDsl = true
       }
     })()
+  }
+
+  async waitForContingency(): Promise<void> {
+    if (this.linkContingencyTask) await this.linkContingencyTask
   }
 
   isContingencyActive(): boolean {
@@ -2693,6 +2736,7 @@ export class FlightWorld {
     this.linkLostSince = null
     this.linkHandledByDsl = false
     this.linkContingencyRunning = false
+    this.linkContingencyTask = null
     this.staticObstacle.activo = false
     this.staticObstacle.visible = false
     this.mobileObstacle.stop()

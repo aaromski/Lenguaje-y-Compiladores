@@ -11,46 +11,80 @@ import {
   type FlightSnapshot,
 } from './world'
 
-const scenarioA = `# Escenario A - patrulla, intruso y bateria critica
+const scenarioA = `# Escenario A - patrulla, intruso, enlace y bateria critica
+procedimiento plan_seguro
+    si bateria_alcanza(base) entonces
+        registrar_evento("Plan seguro: retorno a base")
+        activar_retorno_base()
+    sino_si existe_punto_clave_alcanzable() entonces
+        seleccionar_punto_clave()
+        mover_a(punto_clave_x(), punto_clave_y(), punto_clave_z())
+        aterrizar_seguro
+        registrar_evento("Aterrizaje controlado en punto clave")
+    sino_si existe_zona_emergencia_alcanzable() entonces
+        seleccionar_zona_emergencia()
+        mover_a(zona_emergencia_x(), zona_emergencia_y(), zona_emergencia_z())
+        aterrizar_seguro
+        registrar_evento("Aterrizaje controlado en zona de emergencia")
+    sino
+        registrar_evento("Sin destino alcanzable; mantener posicion segura")
+        mantener_posicion_segura()
+    fin_si
+fin_procedimiento
+
 armar_motores
 despegar(altitud_crucero)
 mision_activa = verdadero
 intruso_rebasado = falso
+lecturas_invalidas = 0
+tipo_obstaculo_actual = "ninguno"
 
 mientras mision_activa hacer
     bateria = leer_bateria()
     distancia = distancia_obstaculo()
-    si distancia > umbral_deteccion entonces
-        intruso_rebasado = falso
+    tipo_obstaculo_actual = tipo_obstaculo()
+
+    si sensores_validos() entonces
+        lecturas_invalidas = 0
+    sino
+        lecturas_invalidas = lecturas_invalidas + 1
     fin_si
 
-    si bateria < bateria_critica entonces
-        registrar_evento("Bateria critica")
-        si bateria_alcanza(base) entonces
-            activar_retorno_base()
-        sino_si existe_punto_clave_alcanzable() entonces
-            seleccionar_punto_clave()
-            mover_a(punto_clave_x(), punto_clave_y(), punto_clave_z())
-            aterrizar_seguro
-            registrar_evento("Aterrizaje controlado en punto clave")
-        sino_si existe_zona_emergencia_alcanzable() entonces
-            seleccionar_zona_emergencia()
-            mover_a(zona_emergencia_x(), zona_emergencia_y(), zona_emergencia_z())
-            aterrizar_seguro
-            registrar_evento("Aterrizaje controlado en zona de emergencia")
+    si no enlace_activo() entonces
+        registrar_evento("Enlace perdido; solicitar confirmacion del operador")
+        si solicitar_confirmacion("Enlace perdido. Confirmar plan seguro", 4 s) entonces
+            registrar_evento("Operador confirma plan seguro")
         sino
-            registrar_evento("Sin destino alcanzable; mantener posicion segura")
-            mantener_posicion_segura()
+            registrar_evento("Confirmacion vencida; plan seguro automatico")
+        fin_si
+        ejecutar plan_seguro
+        si en_suelo() entonces
+            desarmar_motores
         fin_si
         mision_activa = falso
-    sino_si no sensores_validos() entonces
-        registrar_evento("Sensor degradado; avance suspendido")
+    sino_si bateria < bateria_critica entonces
+        registrar_evento("Bateria critica")
+        ejecutar plan_seguro
+        si en_suelo() entonces
+            desarmar_motores
+        fin_si
+        mision_activa = falso
+    sino_si lecturas_invalidas >= 3 entonces
+        registrar_evento("Sensor degradado persistente; avance suspendido")
         ir_a_punto_espera_seguro()
         aterrizar_seguro
-        desarmar_motores()
+        desarmar_motores
         mision_activa = falso
     sino_si distancia <= umbral_deteccion y no intruso_rebasado entonces
-        registrar_evento("Intruso en trayectoria; iniciar evasion")
+        si tipo_obstaculo_actual == "ave" entonces
+            registrar_evento("Ave en trayectoria; iniciar evasion")
+        sino_si tipo_obstaculo_actual == "grua" entonces
+            registrar_evento("Grua en trayectoria; iniciar evasion")
+        sino_si tipo_obstaculo_actual == "dron" entonces
+            registrar_evento("Dron en trayectoria; iniciar evasion")
+        sino
+            registrar_evento("Obstaculo no identificado; iniciar evasion")
+        fin_si
         ascenso_compensatorio()
         distancia = distancia_obstaculo()
         si evasion_completada() y distancia >= distancia_segura y sensores_validos() entonces
@@ -58,16 +92,11 @@ mientras mision_activa hacer
             registrar_evento("Evasion completada; reanudar ruta")
             avanzar_al_siguiente_punto()
         sino
-            registrar_evento("Evasion insuficiente despues del limite; dirigirse a punto seguro")
-            si bateria_alcanza(punto_espera) entonces
-                ir_a_punto_espera_seguro()
-            sino_si existe_zona_emergencia_alcanzable() entonces
-                ir_a_zona_segura()
-            sino
-                mantener_posicion_segura()
+            registrar_evento("Evasion insuficiente; ejecutar plan seguro")
+            ejecutar plan_seguro
+            si en_suelo() entonces
+                desarmar_motores
             fin_si
-            aterrizar_seguro
-            desarmar_motores()
             mision_activa = falso
         fin_si
     sino
@@ -76,11 +105,34 @@ mientras mision_activa hacer
             registrar_evento("Vuelta completada; continuar patrulla")
         fin_si
     fin_si
-fin_mientras`
+fin_mientras
+`
 
 const scenarioB = `# Escenario B - entrega y ciclo continuo
+procedimiento plan_seguro
+    si bateria_alcanza(base) entonces
+        registrar_evento("Plan seguro: retorno a base")
+        activar_retorno_base()
+    sino_si existe_punto_clave_alcanzable() entonces
+        seleccionar_punto_clave()
+        mover_a(punto_clave_x(), punto_clave_y(), punto_clave_z())
+        aterrizar_seguro
+        registrar_evento("Aterrizaje controlado en punto clave")
+    sino_si existe_zona_emergencia_alcanzable() entonces
+        seleccionar_zona_emergencia()
+        mover_a(zona_emergencia_x(), zona_emergencia_y(), zona_emergencia_z())
+        aterrizar_seguro
+        registrar_evento("Aterrizaje controlado en zona de emergencia")
+    sino
+        registrar_evento("Sin destino alcanzable; mantener posicion segura")
+        mantener_posicion_segura()
+    fin_si
+fin_procedimiento
+
 entrega_continua = verdadero
 intruso_rebasado = falso
+lecturas_invalidas = 0
+tipo_obstaculo_actual = "ninguno"
 
 si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_segura y sensores_validos() entonces
     armar_motores
@@ -88,60 +140,90 @@ si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_
     mover_a(destino_x, destino_y, altitud_objetivo)
 
     mientras entrega_continua hacer
-        si distancia_obstaculo() > umbral_deteccion entonces
+        bateria = leer_bateria()
+        distancia = distancia_obstaculo()
+        tipo_obstaculo_actual = tipo_obstaculo()
+
+        si sensores_validos() entonces
+            lecturas_invalidas = 0
+        sino
+            lecturas_invalidas = lecturas_invalidas + 1
+        fin_si
+
+        si distancia > umbral_deteccion entonces
             intruso_rebasado = falso
         fin_si
-        si leer_bateria() < bateria_critica entonces
+
+        si no enlace_activo() entonces
+            registrar_evento("Enlace perdido; solicitar confirmacion del operador")
+            si solicitar_confirmacion("Enlace perdido. Confirmar retorno seguro", 4 s) entonces
+                registrar_evento("Operador confirma retorno por enlace perdido")
+                si bateria_alcanza(base) entonces
+                    activar_retorno_base()
+                sino
+                    ejecutar plan_seguro
+                fin_si
+            sino
+                registrar_evento("Confirmacion vencida; plan seguro automatico")
+                ejecutar plan_seguro
+            fin_si
+            si en_suelo() entonces
+                desarmar_motores
+            fin_si
+            entrega_continua = falso
+        sino_si bateria < bateria_critica entonces
             registrar_evento("Bateria critica; finalizar ciclos de entrega")
             retornar_base()
+            desarmar_motores
             entrega_continua = falso
-        sino_si no sensores_validos() entonces
-            registrar_evento("Lectura de sensor invalida; cancelar aproximacion")
-            ir_a_punto_espera_seguro()
-            aterrizar_seguro
-            desarmar_motores()
+        sino_si lecturas_invalidas >= 3 entonces
+            registrar_evento("Lectura de sensor invalida persistente; cancelar aproximacion")
+            ejecutar plan_seguro
+            si en_suelo() entonces
+                desarmar_motores
+            fin_si
             entrega_continua = falso
-        sino_si distancia_obstaculo() <= umbral_deteccion y no intruso_rebasado entonces
-            registrar_evento("Intruso detectado en ruta de entrega; maniobrar")
+        sino_si distancia <= umbral_deteccion y no intruso_rebasado entonces
+            si tipo_obstaculo_actual == "ave" entonces
+                registrar_evento("Ave en ruta de entrega; maniobrar")
+            sino_si tipo_obstaculo_actual == "grua" entonces
+                registrar_evento("Grua en ruta de entrega; maniobrar")
+            sino_si tipo_obstaculo_actual == "dron" entonces
+                registrar_evento("Dron en ruta de entrega; maniobrar")
+            sino
+                registrar_evento("Obstaculo no identificado en ruta de entrega; maniobrar")
+            fin_si
             ascenso_compensatorio()
             si evasion_completada() y distancia_obstaculo() >= distancia_segura y sensores_validos() entonces
                 intruso_rebasado = verdadero
                 registrar_evento("Evasion completada; continuar aproximacion de entrega")
                 mover_a(destino_x, destino_y, altitud_objetivo)
             sino
-                registrar_evento("Evasion fallida; dirigirse a una zona segura")
-                si bateria_alcanza(punto_espera) entonces
-                    ir_a_punto_espera_seguro()
-                    aterrizar_seguro
-                sino_si existe_zona_emergencia_alcanzable() entonces
-                    ir_a_zona_segura()
-                    aterrizar_seguro
-                sino
-                    mantener_posicion_segura()
+                registrar_evento("Evasion fallida; ejecutar plan seguro")
+                ejecutar plan_seguro
+                si en_suelo() entonces
+                    desarmar_motores
                 fin_si
-                desarmar_motores()
                 entrega_continua = falso
             fin_si
-        sino_si condicion_adversa_persistente() o distancia_obstaculo() < distancia_segura entonces
+        sino_si condicion_adversa_persistente() o distancia < distancia_segura entonces
             registrar_evento("Condicion adversa persistente; plan alternativo")
-            si bateria_alcanza(punto_espera) entonces
-                ir_a_punto_espera_seguro()
-                aterrizar_seguro
-            sino
-                ir_a_zona_segura()
-                aterrizar_seguro
+            ejecutar plan_seguro
+            si en_suelo() entonces
+                desarmar_motores
             fin_si
-            desarmar_motores()
             entrega_continua = falso
-        sino_si objetivo_alcanzable() y distancia_obstaculo() >= distancia_segura entonces
+        sino_si objetivo_alcanzable() y distancia >= distancia_segura entonces
             liberar_carga()
             registrar_evento("Entrega completada; evaluar nuevo ciclo")
             retornar_base()
-            si leer_bateria() >= bateria_minima_inicio entonces
+            bateria = leer_bateria()
+            si bateria >= bateria_minima_inicio entonces
                 iniciar_nuevo_ciclo()
                 mover_a(destino_x, destino_y, altitud_objetivo)
             sino
                 registrar_evento("Bateria insuficiente para nuevo ciclo; mision finalizada")
+                desarmar_motores
                 entrega_continua = falso
             fin_si
         sino
@@ -150,8 +232,9 @@ si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_
     fin_mientras
 sino
     registrar_evento("Condiciones iniciales insuficientes; vuelo no iniciado")
-    desarmar_motores()
-fin_si`
+    desarmar_motores
+fin_si
+`
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <header class="topbar">
@@ -611,11 +694,17 @@ async function runMission(): Promise<void> {
       addLog(message, 'warning')
       if (world.isAirborne() && !world.isContingencyActive()) await world.abortSafely()
       else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
+      addLog('Mision finalizada con contingencia', 'system')
     }
   } finally {
     if (token === runToken) {
-      showReport()
-      setRunState('idle')
+      if (world.isContingencyActive()) addLog('Contingencia automatica en curso; esperando resolucion', 'system')
+      await world.waitForContingency()
+      if (token === runToken) {
+        if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
+        showReport()
+        setRunState('idle')
+      }
     }
   }
 }

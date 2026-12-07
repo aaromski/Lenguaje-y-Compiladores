@@ -4,6 +4,8 @@
 
 Este documento es la fuente de verdad del lenguaje que consumira el simulador. AEROL es un DSL imperativo, de alto nivel y orientado a misiones de drones. Su implementacion es una simulacion, no un controlador de hardware real.
 
+> **Estado de implementacion:** `docs/AEROL.md` describe el comportamiento efectivo del simulador: EBNF vigente, unidades, primitivas por subsistema, parametros de obstaculos y fallas, invariantes de seguridad y reporte exportable. Donde este documento difiera, prevalece `docs/AEROL.md`.
+
 ## 1. Dominio y subsistemas
 
 El modelo virtual integra los cinco subsistemas exigidos:
