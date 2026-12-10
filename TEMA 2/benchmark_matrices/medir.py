@@ -10,8 +10,8 @@ Uso (desde la carpeta benchmark_matrices):
     python medir.py                # N=500, 1 calentamiento + 5 corridas
     python medir.py --n 300 --corridas 3
 
-Los lenguajes cuya herramienta no esté instalada se marcan "no ejecutado".
-La Persona B completa las entradas de Rust y Mojo en COMANDOS (ver abajo).
+Los lenguajes cuya herramienta o binario no esté disponible se marcan "no ejecutado".
+Compila Rust (y opcionalmente Mojo) antes de ejecutar este script.
 
 Qué se mide:
     - Tiempo: reloj de pared (ms) del proceso completo, incluido el arranque del
@@ -40,8 +40,11 @@ def py(*partes):
     return os.path.join(RAIZ, *partes)
 
 
+RUST_BIN = py("rust", "matmul.exe" if os.name == "nt" else "matmul")
+MOJO_BIN = py("mojo", "matmul.exe" if os.name == "nt" else "matmul")
+
 # Cada entrada: nombre -> (paradigma, mecanismo, ejecutable requerido, comando base)
-# El comando recibe N al final. Rust y Mojo: descomentar cuando existan los archivos.
+# El comando recibe N al final.
 COMANDOS = {
     "R": (
         "Funcional, vectorizado (se usan bucles imperativos)",
@@ -55,19 +58,18 @@ COMANDOS = {
         sys.executable,
         [sys.executable, py("python", "matmul.py")],
     ),
-    # --- Persona B: ajustar rutas/comandos reales ---
-    # "Rust": (
-    #     "Multiparadigma (funcional, imperativo)",
-    #     "Compilación nativa (LLVM)",
-    #     py("rust", "matmul.exe" if os.name == "nt" else "matmul"),
-    #     [py("rust", "matmul.exe" if os.name == "nt" else "matmul")],
-    # ),
-    # "Mojo": (
-    #     "Multiparadigma",
-    #     "Compilación nativa / MLIR + LLVM (CPU / GPU)",
-    #     "mojo",
-    #     ["mojo", "run", py("mojo", "matmul.mojo")],
-    # ),
+    "Rust": (
+        "Multiparadigma (funcional, imperativo)",
+        "Compilación nativa (LLVM)",
+        RUST_BIN,
+        [RUST_BIN],
+    ),
+    "Mojo": (
+        "Multiparadigma",
+        "Compilación nativa / MLIR + LLVM (CPU / GPU)",
+        MOJO_BIN if os.path.isfile(MOJO_BIN) else "mojo",
+        [MOJO_BIN] if os.path.isfile(MOJO_BIN) else ["mojo", "run", py("mojo", "matmul.mojo")],
+    ),
 }
 
 ORDEN = ["R", "Python", "Rust", "Mojo"]
@@ -78,12 +80,6 @@ REFERENCIA = {
     100: "N=100 suma=47993996 traza=479772 pares=4862",
     300: "N=300 suma=1295958144 traza=4319889 pares=41180",
     500: "N=500 suma=6000006006 traza=11999910 pares=145822",
-}
-
-# Datos de la tabla modelo del enunciado para los lenguajes aún sin comando.
-PENDIENTES = {
-    "Rust": ("Multiparadigma (funcional, imperativo)", "Compilación nativa (LLVM)"),
-    "Mojo": ("Multiparadigma", "Compilación nativa / MLIR + LLVM (CPU / GPU)"),
 }
 
 
@@ -194,10 +190,6 @@ def main():
 
     filas, salidas, crudo = [], {}, []
     for nombre in ORDEN:
-        if nombre not in COMANDOS:
-            par, mec = PENDIENTES[nombre]
-            filas.append((nombre, par, mec, "—", "—", "—", "pendiente (Persona B)"))
-            continue
         paradigma, mecanismo, requerido, base = COMANDOS[nombre]
         if not (os.path.isfile(requerido) or shutil.which(requerido)):
             print(f"[{nombre}] '{requerido}' no encontrado: no ejecutado")

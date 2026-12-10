@@ -32,6 +32,8 @@
 
 Estos valores se obtuvieron con Python y R y se contrastaron con un cálculo independiente; si Rust o Mojo no dan exactamente esto, hay un error (casi siempre desbordamiento de entero o índices desde 1).
 
-## Cómo conectar Rust y Mojo al benchmark
+## Cómo están conectados Rust y Mojo al benchmark
 
-En `medir.py`, diccionario `COMANDOS`, hay dos entradas comentadas (`"Rust"` y `"Mojo"`). Descomentarlas y ajustar la ruta del binario o el comando (`mojo run ...`). Rust debe compilarse en modo release (`cargo build --release` o `rustc -O`).
+En `medir.py`, el diccionario `COMANDOS` ya incluye las entradas `"Rust"` y `"Mojo"`:
+- **Rust (`rust/matmul.rs`):** debe compilarse previamente en modo release (`rustc -O rust/matmul.rs -o rust/matmul.exe` en Windows, o `rustc -O rust/matmul.rs -o rust/matmul` en Linux/macOS/WSL).
+- **Mojo (`mojo/matmul.mojo`):** si existe un binario compilado (`mojo/matmul` o `mojo/matmul.exe` generado con `mojo build`), `medir.py` lo ejecuta directamente; de lo contrario, utiliza `mojo run mojo/matmul.mojo`.

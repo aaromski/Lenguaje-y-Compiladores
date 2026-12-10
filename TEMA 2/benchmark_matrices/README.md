@@ -18,9 +18,6 @@
 * **Miguel Rivas** - Sección 1
 * **Lisbelis Yemes** - Sección 3
 
-Reparto interno: una persona implementa y analiza Python y R (algoritmo, plantilla de benchmarking, repositorio);
-la otra implementa y analiza Rust y Mojo y hace la corrida final unificada de los cuatro lenguajes.
-
 ---
 
 ## Estructura
@@ -33,8 +30,8 @@ benchmark_matrices/
 ├── requirements.txt        Dependencias del script (psutil)
 ├── python/matmul.py        Implementación en Python
 ├── r/matmul.R              Implementación en R
-├── rust/                   Implementación en Rust 
-├── mojo/                   Implementación en Mojo 
+├── rust/matmul.rs          Implementación en Rust
+├── mojo/matmul.mojo        Implementación en Mojo
 └── resultados/             Se crea al correr medir.py: resultados.csv y tabla_resultados.md
 ```
 
@@ -52,8 +49,22 @@ benchmark_matrices/
 Los comandos se escriben desde la carpeta `TEMA 2/benchmark_matrices`. El argumento es `N` (por defecto 500).
 
 ```bash
+# Python
 python python/matmul.py 500
+
+# R
 Rscript r/matmul.R 500
+
+# Rust (compilar primero en modo release)
+rustc -O rust/matmul.rs -o rust/matmul.exe   # Windows
+./rust/matmul.exe 500                        # Windows
+rustc -O rust/matmul.rs -o rust/matmul       # Linux / macOS / WSL
+./rust/matmul 500                            # Linux / macOS / WSL
+
+# Mojo (ejecución directa o compilado en binario nativo)
+mojo run mojo/matmul.mojo 500
+mojo build mojo/matmul.mojo -o mojo/matmul   # opcional: binario nativo (medir.py lo usa si existe)
+./mojo/matmul 500
 ```
 
 Salida esperada, una sola línea:
@@ -63,7 +74,7 @@ N=500 suma=6000006006 traza=11999910 pares=145822
 ```
 
 El tiempo interno del cálculo sale por la salida de error (`tiempo_interno_ms=...`).
-Rust y Mojo: instrucciones de compilación y ejecución en `rust/` y `mojo/` (las completa la Persona B).
+Nota sobre Mojo en Windows: Mojo aún no cuenta con soporte nativo para Windows; si trabajas en Windows, puedes ejecutar los cuatro lenguajes dentro de **WSL 2 (Ubuntu)** para mantener exactamente el mismo entorno y sistema operativo en la comparativa.
 
 ## Cómo reproducir el benchmark
 
@@ -86,24 +97,51 @@ pico del proceso y sus hijos (Linux: `VmHWM`; Windows: `peak_wset`).
 
 ---
 
-## Paso a paso para probar en Windows (PowerShell)
+## Paso a paso para probar en Windows (PowerShell) y WSL
 
-1. **Instalar R** (una sola vez): descargar desde https://cran.r-project.org/bin/windows/base/ y aceptar las opciones por defecto.
-   Agregar al `PATH` la carpeta `bin` de R (por ejemplo `C:\Program Files\R\R-4.x.x\bin`) en *Configuración > Variables de entorno*
-   y reabrir PowerShell o VS Code.
+1. **Instalar herramientas** (una sola vez):
+   - **R:** descargar desde https://cran.r-project.org/bin/windows/base/, aceptar las opciones por defecto y agregar al `PATH` la carpeta `bin` (por ejemplo `C:\Program Files\R\R-4.x.x\bin`) en *Configuración > Variables de entorno*.
+   - **Rust:** instalar desde https://rustup.rs/ (`rustup-init.exe`) y reabrir la terminal para disponer de `rustc`.
+   - **Mojo (vía WSL 2 en Windows, o nativo en Linux/macOS):** instalar WSL 2 (`wsl --install` en PowerShell como Administrador) con Ubuntu, y dentro de Ubuntu instalar Modular/Mojo (`curl -ssL https://magic.modular.com/ | bash` y luego `modular install mojo` o mediante `pixi`/`magic`). Si deseas medir los cuatro lenguajes bajo el mismo entorno en Windows, instala también Python, R y Rust dentro de Ubuntu/WSL y corre `medir.py` desde allí.
 2. **Abrir la terminal en** `TEMA 2/benchmark_matrices` (en VS Code: clic derecho en la carpeta > *Open in Integrated Terminal*).
-3. **Comprobar herramientas:** `python --version` y `Rscript --version`.
-4. **Prueba rápida (N=10).** Ambos deben imprimir exactamente `N=10 suma=47626 traza=4470 pares=66`:
+3. **Comprobar herramientas:**
+   ```powershell
+   python --version
+   Rscript --version
+   rustc --version
+   mojo --version   # en Linux / macOS / WSL
+   ```
+4. **Compilar Rust en modo release** (y opcionalmente Mojo):
+   ```powershell
+   rustc -O rust/matmul.rs -o rust/matmul.exe   # en Linux/WSL: -o rust/matmul
+   ```
+   En Linux/macOS/WSL también puedes compilar Mojo (opcional, `medir.py` usará el binario si existe o `mojo run` si no):
+   ```bash
+   mojo build mojo/matmul.mojo -o mojo/matmul
+   ```
+5. **Prueba rápida (N=10).** Todos deben imprimir exactamente `N=10 suma=47626 traza=4470 pares=66`:
    ```powershell
    python python/matmul.py 10
    Rscript r/matmul.R 10
+   .\rust\matmul.exe 10
    ```
-5. **Prueba completa (N=500).** Debe imprimir `N=500 suma=6000006006 traza=11999910 pares=145822` y, aparte, `tiempo_interno_ms=...`:
+   En Linux/macOS/WSL:
+   ```bash
+   ./rust/matmul 10
+   mojo run mojo/matmul.mojo 10
+   ```
+6. **Prueba completa (N=500).** Todos deben imprimir `N=500 suma=6000006006 traza=11999910 pares=145822` y, aparte, `tiempo_interno_ms=...`:
    ```powershell
    python python/matmul.py 500
    Rscript r/matmul.R 500
+   .\rust\matmul.exe 500
    ```
-6. **Benchmark.** Primero una prueba corta y luego la completa:
+   En Linux/macOS/WSL:
+   ```bash
+   ./rust/matmul 500
+   mojo run mojo/matmul.mojo 500
+   ```
+7. **Benchmark.** Primero una prueba corta y luego la completa:
    ```powershell
    python -m pip install -r requirements.txt
    python medir.py --n 300 --corridas 3
@@ -114,6 +152,8 @@ pico del proceso y sus hijos (Linux: `VmHWM`; Windows: `peak_wset`).
 Problemas frecuentes:
 
 - `Rscript no se reconoce como comando`: R no está en el `PATH` (paso 1) o no se reabrió la terminal.
-- `python no se reconoce`: probar `py` en su lugar.
-- La tabla muestra `no ejecutado` para un lenguaje: falta esa herramienta o no está en el `PATH`.
+- `rustc no se reconoce como comando`: falta instalar Rust (`rustup`) o reabrir la terminal tras instalarlo.
+- `mojo` no encontrado en Windows: Mojo requiere Linux, macOS o WSL 2.
+- `python no se reconoce`: probar `py` (en Windows) o `python3` (en Linux/WSL).
+- La tabla muestra `no ejecutado` para un lenguaje: falta esa herramienta, no está en el `PATH`, o en el caso de Rust no se compiló `rust/matmul.exe` (`rust/matmul` en Linux/macOS).
 - Resultados muy variables: conectar el cargador, plan de energía en "Mejor rendimiento", cerrar navegador y otros programas.
