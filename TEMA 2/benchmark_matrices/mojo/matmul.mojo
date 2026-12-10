@@ -21,7 +21,7 @@ from std.sys import argv, stderr
 from std.time import perf_counter_ns
 
 
-fn generar_a(n: Int) -> List[List[Int64]]:
+def generar_a(n: Int) -> List[List[Int64]]:
     """Subprograma: construye A[i][j] = (7i + 3j) mod 17."""
     var a = List[List[Int64]](capacity=n)
     for i in range(n):
@@ -32,7 +32,7 @@ fn generar_a(n: Int) -> List[List[Int64]]:
     return a^
 
 
-fn generar_b(n: Int) -> List[List[Int64]]:
+def generar_b(n: Int) -> List[List[Int64]]:
     """Subprograma: construye B[i][j] = (5i + 11j + 2) mod 13."""
     var b = List[List[Int64]](capacity=n)
     for i in range(n):
@@ -43,7 +43,7 @@ fn generar_b(n: Int) -> List[List[Int64]]:
     return b^
 
 
-fn multiplicar(
+def multiplicar(
     a: List[List[Int64]], b: List[List[Int64]], n: Int
 ) -> List[List[Int64]]:
     """Subprograma: producto matricial con triple bucle (O(n^3))."""
@@ -59,7 +59,7 @@ fn multiplicar(
     return c^
 
 
-fn resumir(c: List[List[Int64]], n: Int) -> Tuple[Int64, Int64, Int64]:
+def resumir(c: List[List[Int64]], n: Int) -> Tuple[Int64, Int64, Int64]:
     """Subprograma: suma, traza y cantidad de elementos pares (usa condicional)."""
     var suma: Int64 = 0
     var traza: Int64 = 0
