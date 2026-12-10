@@ -33,8 +33,8 @@ benchmark_matrices/
 ├── requirements.txt        Dependencias del script (psutil)
 ├── python/matmul.py        Implementación en Python
 ├── r/matmul.R              Implementación en R
-├── rust/                   Implementación en Rust (Persona B)
-├── mojo/                   Implementación en Mojo (Persona B)
+├── rust/                   Implementación en Rust 
+├── mojo/                   Implementación en Mojo 
 └── resultados/             Se crea al correr medir.py: resultados.csv y tabla_resultados.md
 ```
 
