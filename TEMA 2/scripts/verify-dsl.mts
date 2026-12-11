@@ -22,8 +22,8 @@ function createHost(overrides: Record<string, (args: RuntimeValue[]) => RuntimeV
             switch (name) {
                 case 'leer_bateria': return quantity(50, '%')
                 case 'leer_altitud': return quantity(8, 'm')
-                case 'leer_voltaje': return quantity(12.4, 'V')
                 case 'leer_temperatura': return quantity(31, 'C')
+                case 'temperatura_alta': return false
                 case 'leer_yaw': return quantity(0, 'deg')
                 case 'leer_pitch': return quantity(1, 'deg')
                 case 'leer_roll': return quantity(-1, 'deg')
@@ -38,12 +38,6 @@ function createHost(overrides: Record<string, (args: RuntimeValue[]) => RuntimeV
                 case 'motores_armados': return true
                 case 'en_suelo': return false
                 case 'enlace_activo': return true
-                case 'nivel_autonomia': return 'SUPERVISADO'
-                case 'solicitar_confirmacion': {
-                    const deadline = args[1]
-                    if (typeof deadline !== 'object' || deadline.unit !== 's') throw new Error('El plazo de solicitar_confirmacion requiere segundos (s)')
-                    return true
-                }
                 default: return undefined
             }
         },
@@ -70,16 +64,6 @@ async function expectError(name: string, source: string, fragment: string, host 
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         check(name, message.includes(fragment) && error instanceof DslError, message)
-    }
-}
-
-async function expectHostError(name: string, source: string, fragment: string): Promise<void> {
-    try {
-        await executeDsl(source, createHost(), {}, 30000)
-        check(name, false, 'no lanzo error')
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        check(name, message.includes(fragment), message)
     }
 }
 
@@ -145,20 +129,18 @@ async function run(): Promise<void> {
 
     // Lecturas y actuadores
     await expectSuccess('lecturas: unidades y comparaciones',
-        'v = leer_voltaje()\nt = leer_temperatura()\ng = calidad_gnss()\nw = viento_velocidad()\nrumbo = leer_yaw()\ninclinacion = leer_pitch()\nalabeo = leer_roll()\nvel = leer_velocidad()\nc = confianza_sensor()\nsi v > 3 V y t < 50 C y g == 100 % y w >= 0 m_s y rumbo == 0 deg y inclinacion == 1 deg y alabeo == -1 deg y vel == 0 m_s y c == 100 % entonces\n    registrar_evento("telemetria ok")\nfin_si',
+        't = leer_temperatura()\ng = calidad_gnss()\nw = viento_velocidad()\nrumbo = leer_yaw()\ninclinacion = leer_pitch()\nalabeo = leer_roll()\nvel = leer_velocidad()\nc = confianza_sensor()\nsi t < 50 C y g == 100 % y w >= 0 m_s y rumbo == 0 deg y inclinacion == 1 deg y alabeo == -1 deg y vel == 0 m_s y c == 100 % entonces\n    registrar_evento("telemetria ok")\nfin_si',
         createHost(), 30000, ['registrar_evento'])
     await expectSuccess('lecturas: tipo y riesgo de obstaculo',
         'si tipo_obstaculo() == "dron" y riesgo_obstaculo() > 0 % entonces registrar_evento("obstaculo") fin_si',
         createHost(), 30000, ['registrar_evento'])
-    await expectSuccess('estado: motores_armados, en_suelo, nivel_autonomia y enlace',
-        'si motores_armados() y no en_suelo() y enlace_activo() y nivel_autonomia() == "SUPERVISADO" entonces registrar_evento("estado") fin_si',
+    await expectSuccess('telemetria: condicion de temperatura alta',
+        'si temperatura_alta() entonces registrar_evento("alerta de telemetria") fin_si',
+        createHost({ temperatura_alta: () => true }), 30000,
+        ['temperatura_alta', 'registrar_evento'])
+    await expectSuccess('estado: motores_armados, en_suelo y enlace',
+        'si motores_armados() y no en_suelo() y enlace_activo() entonces registrar_evento("estado") fin_si',
         createHost(), 30000, ['registrar_evento'])
-    await expectSuccess('actuadores: baliza y captura termica',
-        'activar_baliza()\ncapturar_termico()', createHost(), 30000, ['activar_baliza', 'capturar_termico'])
-    await expectSuccess('confirmacion: retorna booleano y esperar acepta segundos',
-        'si solicitar_confirmacion("continuar", 2 s) entonces\n    esperar(1 s)\n    registrar_evento("confirmado")\nfin_si',
-        createHost(), 30000, ['solicitar_confirmacion', 'esperar', 'registrar_evento'])
-    await expectHostError('confirmacion: plazo debe ser cantidad en segundos', 'solicitar_confirmacion("x", 2 m)', 'segundos')
     await expectError('expresion: primitiva sin valor de retorno', 'x = registrar_evento("x")', 'no devuelve valor')
 
     // Reporte

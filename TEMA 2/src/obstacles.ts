@@ -75,10 +75,6 @@ export class MobileDroneObstacle implements Obstacle {
     private speed = 0
     private readonly destination = new THREE.Vector3()
 
-    get awaitingLaunch(): boolean {
-        return this.activo && this.phase === 'idle'
-    }
-
     spawn(start: THREE.Vector3, end: THREE.Vector3, speed: number): void {
         this.position.copy(start)
         this.destination.copy(end)
@@ -116,13 +112,18 @@ export class MobileDroneObstacle implements Obstacle {
         }
         this.hoverRemaining -= delta
         if (this.hoverRemaining <= 0) {
-            this.phase = 'idle'
-            this.visible = false
+            this.stop()
         }
     }
 
-    hazardPoints(): HazardPoint[] {
-        return [{ position: this.position.clone(), radius: this.radio }]
+    hazardPoints(projectedSeconds = 0): HazardPoint[] {
+        let position = this.position.clone()
+        if (this.activo && this.phase === 'flying' && projectedSeconds > 0 && this.speed > 0) {
+            const remaining = this.position.distanceTo(this.destination)
+            const travel = Math.min(remaining, this.speed * projectedSeconds)
+            if (travel > 0) position.addScaledVector(this.velocity.clone().normalize(), travel)
+        }
+        return [{ position, radius: this.radio }]
     }
 }
 
@@ -221,8 +222,17 @@ export class BirdObstacle implements Obstacle {
         this.velocity.copy(direction).multiplyScalar(speed)
     }
 
-    hazardPoints(): HazardPoint[] {
-        return [{ position: this.position.clone(), radius: this.radio }]
+    hazardPoints(projectedSeconds = 0): HazardPoint[] {
+        const flying = this.activo && (this.phase === 'flying' || this.phase === 'leaving')
+        let position = this.position.clone()
+        if (flying && projectedSeconds > 0) {
+            const speed = this.velocity.length()
+            if (speed > 0.001) position.addScaledVector(this.velocity.clone().normalize(), speed * projectedSeconds)
+        }
+        // El rumbo del ave cambia con giros aleatorios: el radio crece con el horizonte
+        // para no planificar una maniobra que roza su posicion mas probable.
+        const uncertainty = flying && this.phase === 'flying' ? Math.min(0.6, projectedSeconds * 0.4) : 0
+        return [{ position, radius: this.radio + uncertainty }]
     }
 
     private spawn(): void {
@@ -327,7 +337,13 @@ export class CraneObstacle implements Obstacle {
     }
 
     hazardPoints(projectedSeconds = 0): HazardPoint[] {
-        const angle = this.armAngleValue + (this.operating && this.rotating ? CRANE_ROTATION_SPEED * projectedSeconds : 0)
+        const horizon = this.operating ? Math.max(0, projectedSeconds) : 0
+        const angle = this.armAngleValue + (this.rotating ? CRANE_ROTATION_SPEED * horizon : 0)
+        const futureElapsed = this.elapsed + horizon
+        const middle = (CRANE_LOAD_MIN_HEIGHT + CRANE_LOAD_MAX_HEIGHT) / 2
+        const amplitude = (CRANE_LOAD_MAX_HEIGHT - CRANE_LOAD_MIN_HEIGHT) / 2
+        const loadHeight = middle + amplitude * Math.sin(futureElapsed * Math.PI * 2 / CRANE_LOAD_CYCLE_SECONDS)
+        const pendulum = Math.sin(futureElapsed * Math.PI * 2 / 2.5) * 0.38
         const points: HazardPoint[] = []
         for (let height = 0; height <= CRANE_MAST_HEIGHT; height += 4) {
             points.push({ position: this.pivot.clone().setY(height), radius: 0.9 })
@@ -338,7 +354,7 @@ export class CraneObstacle implements Obstacle {
         }
         const counterweight = new THREE.Vector3(0, CRANE_ARM_ALTITUDE, 4.2).applyAxisAngle(upAxis, angle)
         points.push({ position: this.pivot.clone().add(counterweight), radius: 0.9 })
-        const load = new THREE.Vector3(this.pendulumOffset, this.loadHeightValue, -CRANE_ARM_LENGTH).applyAxisAngle(upAxis, angle)
+        const load = new THREE.Vector3(pendulum, loadHeight, -CRANE_ARM_LENGTH).applyAxisAngle(upAxis, angle)
         points.push({ position: this.pivot.clone().add(load), radius: this.radio })
         return points
     }

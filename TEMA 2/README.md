@@ -1,6 +1,6 @@
-# AEROL-Sintaxis
+# DronSense
 
-Simulador didáctico para el DSL de misiones de drones AEROL-Sintaxis, del grupo Sintaxis. La interfaz ejecuta los programas A y B dentro de una escena Three.js; no controla hardware ni una aeronave real.
+Simulador didáctico para el DSL de misiones de drones DronSense, del grupo Sintaxis. La interfaz ejecuta los programas A y B dentro de una escena Three.js; no controla hardware ni una aeronave real.
 
 ## Requisitos y ejecución
 
@@ -21,7 +21,7 @@ Vite imprime la dirección local en la terminal. La aplicación requiere un nave
 
 ## Uso
 
-- Elige **A · Patrulla** o **B · Entrega** y edita el programa en el panel AEROL.
+- Elige **A · Patrulla** o **B · Entrega** y edita el programa en el panel DronSense.
 - Pulsa **Ejecutar misión** para analizar y ejecutar el script; **Pausar** y **Restablecer** controlan la sesión.
 - En el panel de fallas activa el intruso, batería crítica, bloqueo o degradación del sensor de proximidad.
 - Usa **Seguimiento del dron** y el selector suave/cercano para cambiar la cámara.
@@ -32,7 +32,7 @@ Vite imprime la dirección local en la terminal. La aplicación requiere un nave
 
 La inyección de batería fija el estado en 9 %. En el escenario A, el umbral crítico es 10 %. El consumo es predecible: 22 % por una vuelta completa de referencia. El retorno a base se calcula siguiendo los nodos seguros y se suma una reserva de 3 %.
 
-La ruta urbana contiene 16 waypoints, calles, casas bajas, almacenes y una torre de 18 m. El techo operativo es 14 m; los objetivos por encima se rechazan. El retorno sigue nodos inversos seguros y bordea la torre, en vez de cortar en línea recta por edificios.
+La ruta urbana contiene 16 waypoints, calles, casas bajas, almacenes y una torre de 18 m. El techo operativo es 14 m; los objetivos por encima se rechazan. Los edificios son volúmenes sólidos ampliados 0.8 m en horizontal y 0.9 m sobre la cubierta: `mover_a` rechaza destinos y segmentos que los cruzan, la deriva por viento no entra en ellos y el retorno sigue nodos inversos seguros en lugar de cortar por las estructuras.
 
 ## Arquitectura
 
@@ -42,7 +42,7 @@ src/dsl.ts      Lexer, parser EBNF, evaluación de expresiones y ejecución coop
 src/world.ts    Estado de vuelo, primitivas, sensores y escena Three.js
 src/style.css   Presentación responsive
 
-docs/DSL-AEROL.md                 Especificación formal del DSL y fuente de verdad
+docs/DSL-DronSense.md             Especificación formal del DSL y fuente de verdad
 
 docs/Actividad-III-Informe-APA.md Sección académica independiente de Actividad III
 ```

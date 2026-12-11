@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { writeFileSync } from 'node:fs'
 
-const cdpPort = Number(process.env.AEROL_CDP ?? 9334)
-const url = process.env.AEROL_URL ?? 'http://localhost:5173/'
-const only = process.env.AEROL_ONLY ?? ''
+const cdpPort = Number(process.env.DRONSENSE_CDP ?? 9334)
+const url = process.env.DRONSENSE_URL ?? 'http://localhost:5173/'
+const only = process.env.DRONSENSE_ONLY ?? ''
 
 const targets = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((response) => response.json())
 const page = targets.find((target) => target.type === 'page')
@@ -56,11 +56,11 @@ await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, devi
 await send('Page.navigate', { url })
 if (!await waitFor(`document.getElementById('run-button') ? true : false`, 30000)) throw new Error('La aplicacion no cargo')
 
-const FAULTS = ['intruder', 'dron_movil', 'ave', 'grua_operando', 'battery', 'proximity', 'gnss_degradado', 'enlace_perdido', 'sobrecalentamiento', 'caida_voltaje', 'viento_fuerte']
+const FAULTS = ['intruder', 'dron_movil', 'ave', 'grua_operando', 'battery', 'proximity', 'gnss_degradado', 'enlace_perdido', 'sobrecalentamiento', 'viento_fuerte']
 const COMBOS = [
     ['intruder', 'dron_movil', 'ave'],
     ['grua_operando', 'gnss_degradado', 'viento_fuerte'],
-    ['enlace_perdido', 'sobrecalentamiento', 'caida_voltaje'],
+    ['enlace_perdido', 'sobrecalentamiento', 'proximity'],
 ]
 
 const runs = []

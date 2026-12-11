@@ -6,7 +6,6 @@ import {
   OBSTACLE_DETECTION_DISTANCE,
   OBSTACLE_PLACEMENT_AHEAD,
   OBSTACLE_SAFETY_DISTANCE,
-  type AutonomyLevel,
   type FaultName,
   type FlightSnapshot,
 } from './world'
@@ -44,6 +43,10 @@ mientras mision_activa hacer
     distancia = distancia_obstaculo()
     tipo_obstaculo_actual = tipo_obstaculo()
 
+    si distancia > umbral_deteccion entonces
+        intruso_rebasado = falso
+    fin_si
+
     si sensores_validos() entonces
         lecturas_invalidas = 0
     sino
@@ -51,12 +54,7 @@ mientras mision_activa hacer
     fin_si
 
     si no enlace_activo() entonces
-        registrar_evento("Enlace perdido; solicitar confirmacion del operador")
-        si solicitar_confirmacion("Enlace perdido. Confirmar plan seguro", 4 s) entonces
-            registrar_evento("Operador confirma plan seguro")
-        sino
-            registrar_evento("Confirmacion vencida; plan seguro automatico")
-        fin_si
+        registrar_evento("Enlace perdido; plan seguro automatico")
         ejecutar plan_seguro
         si en_suelo() entonces
             desarmar_motores
@@ -155,16 +153,10 @@ si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_
         fin_si
 
         si no enlace_activo() entonces
-            registrar_evento("Enlace perdido; solicitar confirmacion del operador")
-            si solicitar_confirmacion("Enlace perdido. Confirmar retorno seguro", 4 s) entonces
-                registrar_evento("Operador confirma retorno por enlace perdido")
-                si bateria_alcanza(base) entonces
-                    activar_retorno_base()
-                sino
-                    ejecutar plan_seguro
-                fin_si
+            registrar_evento("Enlace perdido; retorno seguro automatico")
+            si bateria_alcanza(base) entonces
+                activar_retorno_base()
             sino
-                registrar_evento("Confirmacion vencida; plan seguro automatico")
                 ejecutar plan_seguro
             fin_si
             si en_suelo() entonces
@@ -227,7 +219,7 @@ si leer_bateria() >= bateria_minima_inicio y distancia_obstaculo() >= distancia_
                 entrega_continua = falso
             fin_si
         sino
-            avanzar_al_siguiente_punto()
+            esperar(1 s)
         fin_si
     fin_mientras
 sino
@@ -238,9 +230,9 @@ fin_si
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <header class="topbar">
-    <a class="brand" href="#" aria-label="AEROL-Sintaxis, inicio">
+    <a class="brand" href="#" aria-label="DronSense, inicio">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span><strong>AEROL</strong><small>SINTAXIS / FLIGHT LAB</small></span>
+      <span><strong>DRONSENSE</strong><small>SINTAXIS / FLIGHT LAB</small></span>
     </a>
     <div class="top-context"><span class="eyebrow">SIMULADOR DE MISION</span><strong id="top-mode">EN ESPERA</strong></div>
     <div class="top-actions">
@@ -259,7 +251,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         </div>
         <div class="stage-compass" aria-hidden="true"><span>N</span><i></i><span>S</span></div>
         <div class="stage-readout"><span>POSICION LOCAL</span><strong id="position-readout">X 0.0 · Y 0.0 · Z 0.0 m</strong></div>
-        <div class="stage-alert" id="stage-alert" hidden><span id="stage-alert-text"></span><button class="stage-alert-button" id="confirm-alert" type="button" hidden>Confirmar</button></div>
+        <div class="stage-alert" id="stage-alert" hidden><span id="stage-alert-text"></span></div>
         <div class="stage-scale"><span>BASE</span><i></i><span>TRAYECTORIA / PUNTOS CLAVE</span></div>
       </div>
 
@@ -271,15 +263,12 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
           <option value="smooth">Suave</option>
           <option value="close">Cercano</option>
         </select>
-        <label class="autonomy-setting">AUT
-          <select id="autonomy-select" aria-label="Nivel de autonomia">
-            <option value="MANUAL">Manual</option>
-            <option value="ASISTIDO">Asistido</option>
-            <option value="SUPERVISADO" selected>Supervisado</option>
-            <option value="AUTONOMO">Autonomo</option>
-          </select>
-        </label>
         <button id="operator-button" class="strip-button" type="button" hidden>Tomar control</button>
+        <div class="manual-controls" id="manual-controls" role="group" aria-label="Mando manual del operador" hidden>
+          <span>MANUAL</span>
+          <button id="rtl-button" type="button">Regresar a base</button>
+          <button id="land-here-button" type="button">Aterrizar aqui</button>
+        </div>
         <div class="speed-control" role="group" aria-label="Velocidad de simulacion">
           <span>SIM</span>
           <button type="button" data-speed="1" class="is-selected" aria-pressed="true">1x</button>
@@ -293,15 +282,15 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <div class="inspector-heading"><div><span class="eyebrow">CONSOLA DE VUELO</span><h1>Control de mision</h1></div><span class="system-badge" id="system-badge">LISTO</span></div>
 
       <details class="panel scenario-panel" open>
-        <summary><span class="summary-index">01</span><span>Programa AEROL</span><span class="summary-meta" id="program-label">ESCENARIO A</span></summary>
+        <summary><span class="summary-index">01</span><span>Programa DronSense</span><span class="summary-meta" id="program-label">ESCENARIO A</span></summary>
         <div class="panel-content">
           <div class="scenario-tabs" role="group" aria-label="Escenario">
             <button type="button" class="scenario-tab is-selected" data-scenario="a">A · Patrulla</button>
             <button type="button" class="scenario-tab" data-scenario="b">B · Entrega</button>
           </div>
-          <label class="editor-label" for="dsl-editor">SCRIPT DE MISION <span>.aerol</span></label>
-          <textarea id="dsl-editor" spellcheck="false" aria-label="Editor de programa AEROL"></textarea>
-          <div class="editor-foot"><span id="editor-state">AEROL / UTF-8</span><button id="restore-script" type="button" class="text-action">Restaurar ejemplo</button></div>
+          <label class="editor-label" for="dsl-editor">SCRIPT DE MISION <span>.dronsense</span></label>
+          <textarea id="dsl-editor" spellcheck="false" aria-label="Editor de programa DronSense"></textarea>
+          <div class="editor-foot"><span id="editor-state">DRONSENSE / UTF-8</span><button id="restore-script" type="button" class="text-action">Restaurar ejemplo</button></div>
         </div>
       </details>
 
@@ -327,7 +316,6 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
               <div class="telemetry-cell"><span>Confianza sensor</span><strong id="confidence-value">100%</strong></div>
               <div class="telemetry-cell"><span>Obstaculo cercano</span><strong id="obstacle-type-value">ninguno · 0%</strong></div>
               <div class="telemetry-cell"><span>Enlace</span><strong id="link-value">ACTIVO</strong></div>
-              <div class="telemetry-cell"><span>Baliza / termico</span><strong id="beacon-value">OFF · 0</strong></div>
             </div>
           </details>
         </div>
@@ -364,7 +352,6 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
               <div class="fault-group-body">
                 <label class="fault-option fault-compact" title="Carga inicial al 9% · calculo RTL"><input type="checkbox" data-fault="battery"><span class="fault-copy"><strong>Bateria critica</strong></span><span class="fault-indicator"></span></label>
                 <label class="fault-option fault-compact" title="Temperatura a 52 C en 20 s; potencia reducida"><input type="checkbox" data-fault="sobrecalentamiento"><span class="fault-copy"><strong>Sobrecalentamiento</strong></span><span class="fault-indicator"></span></label>
-                <label class="fault-option fault-compact" title="0.3 V por celda menos"><input type="checkbox" data-fault="caida_voltaje"><span class="fault-copy"><strong>Caida de voltaje</strong></span><span class="fault-indicator"></span></label>
               </div>
             </details>
             <details class="fault-group">
@@ -405,7 +392,7 @@ t=45s gnss_degradado duracion=10s</textarea>
       <div class="inspector-footer"><span class="safety-marker"></span><span>SIMULACION VIRTUAL · SIN CONTROL DE HARDWARE</span></div>
     </aside>
   </main>
-  <footer class="app-footer"><span>UNEG · LENGUAJE Y COMPILADORES · 2026-II</span><span>AEROL-SINTAXIS <i>0.1.0</i></span></footer>
+  <footer class="app-footer"><span>UNEG · LENGUAJE Y COMPILADORES · 2026-II</span><span>DRONSENSE <i>0.1.0</i></span></footer>
 `
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -422,8 +409,10 @@ const faultSeedInput = byId<HTMLInputElement>('fault-seed')
 const faultMeanInput = byId<HTMLInputElement>('fault-mean-interval')
 const guionEditor = byId<HTMLTextAreaElement>('fault-guion')
 const guionErrors = byId<HTMLDivElement>('guion-errors')
-const autonomySelect = byId<HTMLSelectElement>('autonomy-select')
 const operatorButton = byId<HTMLButtonElement>('operator-button')
+const manualControls = byId<HTMLDivElement>('manual-controls')
+const rtlButton = byId<HTMLButtonElement>('rtl-button')
+const landHereButton = byId<HTMLButtonElement>('land-here-button')
 let currentScenario: 'a' | 'b' = 'a'
 let faultMode: 'manual' | 'aleatorio' | 'guion' = 'manual'
 let runToken = 0
@@ -467,7 +456,6 @@ function updateFlight(snapshot: FlightSnapshot): void {
   byId('obstacle-type-value').textContent = `${snapshot.obstacleType} · ${snapshot.obstacleRisk}%`
   byId('link-value').textContent = snapshot.linkActive ? 'ACTIVO' : 'PERDIDO'
   byId('link-value').classList.toggle('is-warning', !snapshot.linkActive)
-  byId('beacon-value').textContent = `${snapshot.beaconActive ? 'ON' : 'OFF'} · ${snapshot.thermalCaptures}`
   byId('payload-value').textContent = snapshot.payloadReleased ? 'ENTREGADA' : currentScenario === 'b' ? 'SUJETA' : 'SIN CARGA'
   byId('sensor-status').textContent = snapshot.sensorValid ? 'SENSORES OK' : 'PROXIMIDAD DEGRADADA'
   byId('sensor-status').classList.toggle('is-warning', !snapshot.sensorValid)
@@ -479,23 +467,14 @@ function updateFlight(snapshot: FlightSnapshot): void {
   badge.classList.toggle('is-warning', snapshot.battery < BATTERY_CRITICAL_PERCENT || !snapshot.sensorValid)
   const alert = byId<HTMLDivElement>('stage-alert')
   const alertText = byId<HTMLSpanElement>('stage-alert-text')
-  const confirmAlert = byId<HTMLButtonElement>('confirm-alert')
-  if (snapshot.pendingConfirmation) {
-    alert.hidden = false
-    alertText.textContent = `[CRITICA] ${snapshot.pendingConfirmation}`
-    confirmAlert.hidden = false
-  } else {
-    confirmAlert.hidden = true
-    alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
-    alertText.textContent = snapshot.gnssQuality < 15
-      ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
-      : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
-  }
-  autonomySelect.value = snapshot.autonomyLevel
-  autonomySelect.disabled = snapshot.operatorControl
+  alert.hidden = snapshot.sensorValid && snapshot.battery >= BATTERY_CRITICAL_PERCENT
+  alertText.textContent = snapshot.gnssQuality < 15
+    ? 'GNSS INVALIDO · NAVEGACION SUSPENDIDA'
+    : !snapshot.sensorValid ? 'SENSOR DE PROXIMIDAD NO CONFIABLE' : 'BATERIA EN UMBRAL CRITICO'
   operatorButton.textContent = snapshot.operatorControl ? 'Devolver control' : 'Tomar control'
   operatorButton.classList.toggle('is-active', snapshot.operatorControl)
   operatorButton.hidden = runState !== 'running' && runState !== 'manual'
+  manualControls.hidden = !snapshot.operatorControl
   const activeFaults = snapshot.activeFaults
   byId('fault-count').textContent = `${activeFaults.length} ACTIVAS · SEM ${snapshot.seed}`
   byId('fault-count').classList.toggle('is-warning', activeFaults.length > 3)
@@ -505,7 +484,7 @@ function updateFlight(snapshot: FlightSnapshot): void {
 }
 
 const world = new FlightWorld(byId<HTMLDivElement>('viewport'), updateFlight)
-window.addEventListener('aerol-log', (event) => {
+window.addEventListener('dronsense-log', (event) => {
   const message = (event as CustomEvent<string>).detail
   addLog(message, /critica|bloque|degradad|invalida|alternativo|fallo|evasion insuficiente/i.test(message) ? 'warning' : 'normal')
 })
@@ -542,11 +521,9 @@ function showReport(): void {
     nivel: alert.level,
     mensaje: alert.message,
     planteada_s: Number(alert.raisedAt.toFixed(1)),
-    resuelta_s: alert.resolvedAt === null ? null : Number(alert.resolvedAt.toFixed(1)),
-    resultado: alert.outcome,
   }))
   const report = {
-    simulacion: 'AEROL-Sintaxis',
+    simulacion: 'DronSense',
     escenario: currentScenario.toUpperCase(),
     fecha: new Date().toISOString(),
     ruta: metrics.routeName,
@@ -558,8 +535,6 @@ function showReport(): void {
     evasiones_intentadas: metrics.evasionAttempts,
     evasiones_exitosas: metrics.evasionsSucceeded,
     fallas: faults,
-    alertas_confirmadas: metrics.alertsConfirmed,
-    alertas_vencidas: metrics.alertsExpired,
     alertas: alerts,
     violaciones_envelope: metrics.envelopeViolations,
     estado_final: {
@@ -567,9 +542,6 @@ function showReport(): void {
       en_vuelo: metrics.airborne,
       motores_armados: metrics.motorsArmed,
     },
-    autonomia: metrics.autonomyLevel,
-    baliza_activa: metrics.beaconActive,
-    capturas_termicas: metrics.thermalCaptures,
   }
   lastReport = report
   reportFields.replaceChildren(
@@ -577,10 +549,8 @@ function showReport(): void {
     reportCell('DISTANCIA', `${report.distancia_m.toFixed(0)} m`),
     reportCell('ENERGIA', `${report.energia_consumida_pct.toFixed(0)}% · queda ${report.bateria_final_pct.toFixed(0)}%`),
     reportCell('EVASIONES', `${report.evasiones_intentadas} intentos · ${report.evasiones_exitosas} exitosas`),
-    reportCell('ALERTAS', `${report.alertas_confirmadas} confirmadas · ${report.alertas_vencidas} vencidas`),
+    reportCell('ALERTAS', `${alerts.length} registradas`),
     reportCell('ENVELOPE', `${report.violaciones_envelope} rechazos`),
-    reportCell('AUTONOMIA', report.autonomia),
-    reportCell('ACTUADORES', `${report.baliza_activa ? 'baliza ON' : 'baliza OFF'} · ${report.capturas_termicas} termica(s)`),
     reportCell('ESTADO FINAL', `${report.estado_final.modo} · ${report.estado_final.en_vuelo ? 'en vuelo' : 'en suelo'} · ${report.estado_final.motores_armados ? 'armado' : 'desarmado'}`),
   )
   if (faults.length > 0) {
@@ -624,9 +594,10 @@ function setRunState(next: 'idle' | 'running' | 'paused' | 'manual'): void {
   pauseButton.disabled = next === 'idle' || next === 'manual'
   pauseButton.textContent = next === 'paused' ? 'Continuar' : 'Pausar'
   operatorButton.hidden = next === 'idle' || next === 'paused'
+  if (next !== 'manual') manualControls.hidden = true
   byId('editor-state').textContent = next === 'running'
     ? 'EJECUTANDO'
-    : next === 'paused' ? 'EN PAUSA' : next === 'manual' ? 'CONTROL MANUAL' : 'AEROL / UTF-8'
+    : next === 'paused' ? 'EN PAUSA' : next === 'manual' ? 'CONTROL MANUAL' : 'DRONSENSE / UTF-8'
 }
 
 async function runMission(): Promise<void> {
@@ -679,8 +650,13 @@ async function runMission(): Promise<void> {
       addLog(`${label} linea ${diagnostic.line}, columna ${diagnostic.column}: ${diagnostic.message}`, diagnostic.severity === 'error' ? 'warning' : 'system')
     })
     if (token === runToken) {
-      if (world.isAirborne() && !world.isContingencyActive()) await world.abortSafely()
-      else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
+      if (world.isAirborne() && !world.isContingencyActive()) {
+        try {
+          await world.abortSafely()
+        } catch (abortError) {
+          addLog(`Aborto seguro interrumpido: ${abortError instanceof Error ? abortError.message : 'error desconocido'}`, 'warning')
+        }
+      } else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
       addLog('Programa finalizado', 'system')
       if (currentScenario === 'b' && world.hasDeliveredPackage()) {
         byId<HTMLInputElement>('follow-toggle').checked = false
@@ -692,8 +668,13 @@ async function runMission(): Promise<void> {
     if (token === runToken) {
       const message = error instanceof Error ? error.message : 'Error desconocido del interprete'
       addLog(message, 'warning')
-      if (world.isAirborne() && !world.isContingencyActive()) await world.abortSafely()
-      else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
+      if (world.isAirborne() && !world.isContingencyActive()) {
+        try {
+          await world.abortSafely()
+        } catch (abortError) {
+          addLog(`Aborto seguro interrumpido: ${abortError instanceof Error ? abortError.message : 'error desconocido'}`, 'warning')
+        }
+      } else if (!world.isAirborne()) await world.invoke('desarmar_motores', [])
       addLog('Mision finalizada con contingencia', 'system')
     }
   } finally {
@@ -726,14 +707,57 @@ resetButton.addEventListener('click', () => { void resetMission() })
 operatorButton.addEventListener('click', () => {
   if (world.isOperatorControl()) {
     world.returnOperatorControl()
+    manualControls.hidden = true
     setRunState('running')
   } else {
     world.takeOperatorControl()
     setRunState('manual')
   }
 })
-byId<HTMLButtonElement>('confirm-alert').addEventListener('click', () => world.confirmAlert())
-autonomySelect.addEventListener('change', () => world.setAutonomyLevel(autonomySelect.value as AutonomyLevel))
+
+async function closeOperatorMission(message: string): Promise<void> {
+  runToken += 1
+  world.endOperatorSession()
+  addLog(message, 'system')
+  showReport()
+  setRunState('idle')
+}
+
+function lockManualButtons(locked: boolean): void {
+  rtlButton.disabled = locked
+  landHereButton.disabled = locked
+}
+
+async function operatorReturnToBase(): Promise<void> {
+  if (runState !== 'manual' || rtlButton.disabled) return
+  lockManualButtons(true)
+  addLog('Operador ordena regreso a base', 'system')
+  try {
+    await world.operatorReturnToBase()
+    await closeOperatorMission('Mision finalizada por el operador: regreso a base')
+  } catch (error) {
+    addLog(`Regreso a base interrumpido: ${error instanceof Error ? error.message : 'error desconocido'}`, 'warning')
+  } finally {
+    lockManualButtons(false)
+  }
+}
+
+async function operatorLandHere(): Promise<void> {
+  if (runState !== 'manual' || landHereButton.disabled) return
+  lockManualButtons(true)
+  addLog('Operador ordena aterrizaje en sitio', 'system')
+  try {
+    const landed = await world.operatorLandHere()
+    if (landed) await closeOperatorMission('Mision finalizada por el operador: aterrizaje en sitio')
+  } catch (error) {
+    addLog(`Aterrizaje en sitio interrumpido: ${error instanceof Error ? error.message : 'error desconocido'}`, 'warning')
+  } finally {
+    lockManualButtons(false)
+  }
+}
+
+rtlButton.addEventListener('click', () => { void operatorReturnToBase() })
+landHereButton.addEventListener('click', () => { void operatorLandHere() })
 
 async function resetMission(): Promise<void> {
   runToken += 1
@@ -743,6 +767,7 @@ async function resetMission(): Promise<void> {
   eventLog.replaceChildren()
   hideReport()
   addLog('Estado restablecido', 'system')
+  world.safePointIssues().forEach((issue) => addLog(`[ALERTA] Punto seguro invalido: ${issue}`, 'warning'))
   guionErrors.replaceChildren()
 }
 
@@ -752,7 +777,7 @@ byId<HTMLButtonElement>('export-report').addEventListener('click', () => {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `reporte-aerol-semilla-${String(lastReport.semilla ?? 'x')}.json`
+  link.download = `reporte-dronsense-semilla-${String(lastReport.semilla ?? 'x')}.json`
   document.body.append(link)
   link.click()
   link.remove()
@@ -804,4 +829,5 @@ document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) =>
 })
 
 editor.value = scenarioA
-addLog('AEROL-Sintaxis listo para ejecutar', 'system')
+addLog('DronSense listo para ejecutar', 'system')
+world.safePointIssues().forEach((issue) => addLog(`[ALERTA] Punto seguro invalido: ${issue}`, 'warning'))

@@ -1,0 +1,36 @@
+REQUISITOS PARA EJECUTAR DRONSENSE
+==================================
+
+Requisitos
+----------
+- Node.js 20 o superior (probado con Node.js 24.22.1). npm se instala junto con Node.
+- Navegador moderno con WebGL 2: Chrome, Edge, Firefox o Safari recientes.
+- Conexion a internet solo la primera vez, para que npm descargue las dependencias.
+  Despues de instalarlas, la aplicacion funciona sin conexion.
+
+Paso de ejecucion
+-----------------
+1. Abrir el CMD (o la terminal) y posicionarse en la carpeta raiz del proyecto,
+   es decir, la carpeta TEMA 2 que contiene package.json. La ruta depende de
+   donde se descargo o clono el repositorio, por ejemplo:
+     cd "C:\Users\TuUsuario\Downloads\Lenguaje-y-Compiladores\TEMA 2"
+   Desde el explorador de Windows tambien se puede entrar a la carpeta, escribir
+   cmd en la barra de direcciones y presionar Enter.
+
+2. Instalar las dependencias una sola vez:
+     npm install
+
+3. Iniciar la aplicacion:
+     npm run dev
+
+4. Entrar en el navegador a la direccion que muestra la terminal:
+     http://localhost:5173
+
+5. Para detenerla, presionar Ctrl + C en la terminal.
+
+Notas
+-----
+- El index.html de la raiz no se abre con doble clic. Necesita que npm run dev
+  este corriendo, porque el navegador no ejecuta TypeScript por si solo.
+- Si el puerto 5173 esta ocupado, Vite muestra otra direccion en la terminal.
+  Usar la que aparezca.
