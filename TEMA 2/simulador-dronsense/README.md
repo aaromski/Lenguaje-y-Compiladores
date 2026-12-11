@@ -1,58 +1,98 @@
 # DronSense
 
-Simulador didáctico para el DSL de misiones de drones DronSense, del grupo Sintaxis. La interfaz ejecuta los programas A y B dentro de una escena Three.js; no controla hardware ni una aeronave real.
+Simulador didáctico para el DSL de misiones de drones DronSense, del grupo Sintaxis. La interfaz interpreta los programas de ejemplo dentro de una escena Three.js con vuelo, sensores, viento y obstáculos simulados. No controla hardware ni una aeronave real.
 
-## Requisitos y ejecución
+## Requisitos
 
-Requiere Node.js compatible con Vite 8 (Node.js 20.19+ o 22.12+) y npm.
+- Node.js compatible con Vite 8 (20.19+ o 22.12+) y npm.
+- Navegador con WebGL 2: Chrome, Edge, Firefox o Safari recientes.
+- Conexión a internet solo durante `npm install`.
+
+## Instalación y ejecución
+
+Abre una terminal y sitúate en esta carpeta, la que contiene `package.json`. En Windows también puedes entrar desde el explorador, escribir `cmd` en la barra de direcciones y pulsar Enter.
 
 ```powershell
-cd simulador-dronsense
 npm install
 npm run dev
 ```
 
-Para validar la compilación:
+La instalación se hace una sola vez. Vite imprime la dirección local (por defecto `http://localhost:5173`); ábrela en el navegador. Si el puerto está ocupado, usa la dirección que muestre la terminal. Para detener el servidor pulsa `Ctrl + C`.
+
+Para validar la compilación y servir la versión de producción:
 
 ```powershell
 npm run build
+npm run preview
 ```
 
-Vite imprime la dirección local en la terminal. La aplicación requiere un navegador con WebGL.
+El `index.html` no se abre con doble clic: el navegador no ejecuta TypeScript y necesita el servidor de Vite.
 
-## Uso
+## Escenarios
 
-- Elige **A · Patrulla** o **B · Entrega** y edita el programa en el panel DronSense.
-- Pulsa **Ejecutar misión** para analizar y ejecutar el script; **Pausar** y **Restablecer** controlan la sesión.
-- En el panel de fallas activa el intruso, batería crítica, bloqueo o degradación del sensor de proximidad.
-- Usa **Seguimiento del dron** y el selector suave/cercano para cambiar la cámara.
-- Con el seguimiento activo, el dron desplaza la cámara sin bloquear la órbita manual ni el zoom. El encuadre se traslada por deltas y conserva el ángulo elegido.
-- Cada sección de herramientas puede plegarse para despejar la vista 3D.
-- En el escenario B el dron lleva una caja visible por el circuito industrial, la deposita en la plataforma receptora y regresa; al finalizar, la cámara vuelve a la vista panorámica. **Restablecer** retira la caja del suelo y la reacopla.
-- El simulador elige entre AVENIDA SUR, CORREDOR CENTRAL, ZIGZAG ESTE y AVENIDAS CRUZADAS sin repetir inmediatamente el mismo plan. El tráfico usa ocho carros, semáforos sincronizados y entrada/salida fuera del mapa. Pausa y 1x/2x/10x controlan el reloj común.
+- **A · Patrulla.** El dron recorre el circuito urbano de 16 waypoints con calles, casas, almacenes y una torre de 18 m. El techo operativo es 14 m.
+- **B · Entrega.** El dron lleva una caja visible por el circuito industrial, la deposita en la plataforma receptora y regresa a base. La cámara sigue al dron durante la maniobra y vuelve a la vista panorámica al terminar.
 
-La inyección de batería fija el estado en 9 %. En el escenario A, el umbral crítico es 10 %. El consumo es predecible: 22 % por una vuelta completa de referencia. El retorno a base se calcula siguiendo los nodos seguros y se suma una reserva de 3 %.
+En ambos escenarios la ruta urbana se elige entre AVENIDA SUR, CORREDOR CENTRAL, ZIGZAG ESTE y AVENIDAS CRUZADAS, sin repetir inmediatamente el mismo plan. El tráfico usa ocho carros con semáforos sincronizados y entrada/salida fuera del mapa.
 
-La ruta urbana contiene 16 waypoints, calles, casas bajas, almacenes y una torre de 18 m. El techo operativo es 14 m; los objetivos por encima se rechazan. Los edificios son volúmenes sólidos ampliados 0.8 m en horizontal y 0.9 m sobre la cubierta: `mover_a` rechaza destinos y segmentos que los cruzan, la deriva por viento no entra en ellos y el retorno sigue nodos inversos seguros en lugar de cortar por las estructuras.
+## Interfaz
+
+- **Botones de misión:** Ejecutar mision, Pausar/Continuar y Restablecer.
+- **Visor 3D:** brújula, posición local, escala de ruta y aviso de alerta sobre el escenario.
+- **Barra inferior:** altitud, velocidad, waypoint actual, seguimiento del dron (suave o cercano), control del operador y velocidad de simulación (1x, 2x, 10x).
+- **01 Programa DronSense:** pestañas A/B, editor del script y Restaurar ejemplo.
+- **02 Telemetria:** batería, voltaje de celda, temperatura, proximidad, actitud, GNSS, viento, enlace y estado de la carga.
+- **03 Fallas y entorno:** activación manual, generación aleatoria con semilla o guion programado.
+- **04 Bitacora:** registro de eventos y, al finalizar la misión, el reporte.
+
+Cada sección del inspector puede plegarse para despejar la vista. Pausar y las velocidades 1x/2x/10x detienen o aceleran el reloj común del vuelo, el tráfico y las fallas.
+
+## Control manual del operador
+
+Durante una misión en ejecución el botón **Tomar control** entrega el mando al operador sin congelar la simulación: el viento, el consumo de batería, los obstáculos y el renderizado siguen avanzando, y solo se suspende la ejecución automática del programa DSL. El dron se mantiene en vuelo estacionario compensando la ráfaga en su posición actual.
+
+Con el control manual activo aparecen dos mandos junto al botón:
+
+- **Regresar a base.** Retorno autónomo por los nodos seguros hasta la plataforma base, aterrizaje controlado, desarme de motores y fin de la misión.
+- **Aterrizar aqui.** Descenso vertical en la posición actual hasta tocar suelo y desarme. Si el sitio está bloqueado por una estructura o la grúa, el simulador avisa y el dron permanece en hover.
+
+**Devolver control** reanuda el script DSL desde el punto donde quedó. La bitácora registra cuándo el operador asume el mando, cuándo ordena un retorno o aterrizaje y cuándo devuelve el control. Al finalizar por RTL o aterrizaje se muestra el reporte igual que al completar el programa.
+
+## Reporte final
+
+Al terminar la misión aparece el panel **Reporte final** dentro de la bitácora. Resume tiempo simulado, distancia, energía consumida y batería restante, evasiones intentadas y exitosas, fallas registradas, alertas, rechazos de envelope y estado final del dron.
+
+El botón **Exportar reporte (JSON)** descarga el archivo `reporte-dronsense-semilla-<semilla>.json`. Las alertas del sistema quedan incluidas en el campo `alertas`; los eventos libres de la bitácora solo permanecen en pantalla. Restablecer oculta el reporte hasta la siguiente finalización.
+
+## Fallas y guion
+
+El panel de fallas permite activar diez condiciones: intruso estatico, dron movil no cooperativo, ave en merodeo, grua en operacion, bateria critica, proximidad degradada, GNSS degradado, enlace perdido, sobrecalentamiento y viento fuerte.
+
+- **Manual:** cada casilla activa o desactiva la falla al instante.
+- **Aleatorio:** recibe semilla e intervalo medio entre fallas; la semilla fija la secuencia.
+- **Guion:** admite líneas como `t=20s viento_fuerte` o `t=45s gnss_degradado duracion=10s`.
+
+## Seguridad de vuelo simulada
+
+El intérprete valida sintaxis y unidades antes de actuar: las primitivas de movimiento exigen metros y las comparaciones rechazan unidades incompatibles. Los edificios son volúmenes sólidos ampliados 0.8 m en horizontal y 0.9 m sobre la cubierta; `mover_a` rechaza destinos y segmentos que los cruzan, y la deriva por viento no entra en ellos.
+
+Ante un obstáculo el dron registra un punto de reincorporación y ejecuta maniobras de evasión con separación mínima. Si la evasión se agota, se mantiene una espera controlada y se alerta. El enlace perdido dispara una contingencia automática a los 10 s; un GNSS inválido suspende la navegación; la batería crítica en el escenario A se fija en 10 % y el retorno a base suma una reserva de 3 %. El consumo de referencia es 22 % por vuelta completa. Los motores solo se desarman al tocar suelo.
 
 ## Arquitectura
 
 ```text
-simulador-dronsense/index.html        Entrada de la aplicación Vite
-simulador-dronsense/src/main.ts       Interfaz HMI, scripts de ejemplo y coordinación de eventos
-simulador-dronsense/src/dsl.ts        Lexer, parser EBNF, evaluación de expresiones y ejecución cooperativa
-simulador-dronsense/src/world.ts      Estado de vuelo, primitivas, sensores y escena Three.js
-simulador-dronsense/src/style.css     Presentación responsive
-
-scripts/verify-dsl.mts                Verificación del intérprete (npm run verify)
-scripts/regression-dronsense.mjs      Regresión end-to-end por CDP
-
-docs/DSL-DronSense.md                 Especificación formal del DSL y fuente de verdad
-docs/Actividad-III-Informe-APA.md     Sección académica independiente de Actividad III
+index.html            Entrada de la aplicación Vite
+src/main.ts           Interfaz HMI, scripts de ejemplo y coordinación de eventos
+src/dsl.ts            Lexer, parser EBNF, evaluación de expresiones y ejecución cooperativa
+src/world.ts          Estado de vuelo, primitivas, sensores y escena Three.js
+src/environment.ts    Viento, batería, temperatura y carga del entorno
+src/obstacles.ts      Estructuras, obstáculos y rutas del escenario
+src/rng.ts            Generador pseudoaleatorio determinista por semilla
+src/style.css         Presentación responsive
 ```
 
-El intérprete valida sintaxis antes de ejecutar. Las primitivas de movimiento exigen metros; las expresiones comprueban unidades compatibles. El control de seguridad detiene la navegación al detectar bloqueo, lectura degradada o proximidad bajo el umbral. Ante error o reinicio en vuelo, se busca un destino seguro predefinido alcanzable; no se desarman motores hasta aterrizar. Si ningún destino es alcanzable, se mantiene una retención controlada y se alerta.
+El DSL se ejecuta con un intérprete cooperativo: cada primitiva cede el control al host, que avanza el reloj de simulación y entrega lecturas de telemetría. Las primitivas de movimiento comprueban unidades, techo operativo, estructuras y batería antes de navegar.
 
 ## Alcance
 
-Los sensores, batería, motores y actuadores son estados simulados. La ruta, el escenario y la estimación energética sirven para explicar el DSL, no para calcular una misión aérea operativa. No conectes el programa a un controlador de vuelo real.
+Los sensores, la batería, los motores y los actuadores son estados simulados. La ruta, los escenarios y la estimación energética sirven para explicar el DSL, no para calcular una misión aérea operativa. No conectes el programa a un controlador de vuelo real.
