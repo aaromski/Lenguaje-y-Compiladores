@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "verify": "node scripts/verify-dsl.mts"
+    "verify": "node ../scripts/verify-dsl.mts"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

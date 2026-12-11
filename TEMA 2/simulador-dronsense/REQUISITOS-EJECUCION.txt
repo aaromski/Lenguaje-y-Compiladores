@@ -10,10 +10,10 @@ Requisitos
 
 Paso de ejecucion
 -----------------
-1. Abrir el CMD (o la terminal) y posicionarse en la carpeta raiz del proyecto,
-   es decir, la carpeta TEMA 2 que contiene package.json. La ruta depende de
-   donde se descargo o clono el repositorio, por ejemplo:
-     cd "C:\Users\TuUsuario\Downloads\Lenguaje-y-Compiladores\TEMA 2"
+1. Abrir el CMD (o la terminal) y posicionarse en la carpeta del simulador,
+   es decir, TEMA 2\simulador-dronsense, que contiene package.json. La ruta
+   depende de donde se descargo o clono el repositorio, por ejemplo:
+     cd "C:\Users\TuUsuario\Downloads\Lenguaje-y-Compiladores\TEMA 2\simulador-dronsense"
    Desde el explorador de Windows tambien se puede entrar a la carpeta, escribir
    cmd en la barra de direcciones y presionar Enter.
 
@@ -30,7 +30,7 @@ Paso de ejecucion
 
 Notas
 -----
-- El index.html de la raiz no se abre con doble clic. Necesita que npm run dev
+- El index.html del simulador no se abre con doble clic. Necesita que npm run dev
   este corriendo, porque el navegador no ejecuta TypeScript por si solo.
 - Si el puerto 5173 esta ocupado, Vite muestra otra direccion en la terminal.
   Usar la que aparezca.

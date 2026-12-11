@@ -7,6 +7,7 @@ Simulador didáctico para el DSL de misiones de drones DronSense, del grupo Sint
 Requiere Node.js compatible con Vite 8 (Node.js 20.19+ o 22.12+) y npm.
 
 ```powershell
+cd simulador-dronsense
 npm install
 npm run dev
 ```
@@ -37,14 +38,17 @@ La ruta urbana contiene 16 waypoints, calles, casas bajas, almacenes y una torre
 ## Arquitectura
 
 ```text
-src/main.ts     Interfaz HMI, scripts de ejemplo y coordinación de eventos
-src/dsl.ts      Lexer, parser EBNF, evaluación de expresiones y ejecución cooperativa
-src/world.ts    Estado de vuelo, primitivas, sensores y escena Three.js
-src/style.css   Presentación responsive
+simulador-dronsense/index.html        Entrada de la aplicación Vite
+simulador-dronsense/src/main.ts       Interfaz HMI, scripts de ejemplo y coordinación de eventos
+simulador-dronsense/src/dsl.ts        Lexer, parser EBNF, evaluación de expresiones y ejecución cooperativa
+simulador-dronsense/src/world.ts      Estado de vuelo, primitivas, sensores y escena Three.js
+simulador-dronsense/src/style.css     Presentación responsive
 
-docs/DSL-DronSense.md             Especificación formal del DSL y fuente de verdad
+scripts/verify-dsl.mts                Verificación del intérprete (npm run verify)
+scripts/regression-dronsense.mjs      Regresión end-to-end por CDP
 
-docs/Actividad-III-Informe-APA.md Sección académica independiente de Actividad III
+docs/DSL-DronSense.md                 Especificación formal del DSL y fuente de verdad
+docs/Actividad-III-Informe-APA.md     Sección académica independiente de Actividad III
 ```
 
 El intérprete valida sintaxis antes de ejecutar. Las primitivas de movimiento exigen metros; las expresiones comprueban unidades compatibles. El control de seguridad detiene la navegación al detectar bloqueo, lectura degradada o proximidad bajo el umbral. Ante error o reinicio en vuelo, se busca un destino seguro predefinido alcanzable; no se desarman motores hasta aterrizar. Si ningún destino es alcanzable, se mantiene una retención controlada y se alerta.
